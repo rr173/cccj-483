@@ -1,0 +1,13 @@
+{
+  "device_id": "DEV-B",
+  "name": "手作教室设备乙·横向三格模板（仅 R90）",
+  "template": {
+    "template_id": "T-H3",
+    "name": "横向三格植绒模板",
+    "width": 3,
+    "height": 1,
+    "cells": [[0, 0], [1, 0], [2, 0]]
+  },
+  "layer_thickness": 1,
+  "orientations": [90]
+}

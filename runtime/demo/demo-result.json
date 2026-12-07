@@ -1,0 +1,16 @@
+{
+  "passed": true,
+  "check_count": 62,
+  "failed": [],
+  "runtime_dir": "/workspace/runtime/demo",
+  "urls": {
+    "workorder": "http://127.0.0.1:47969",
+    "device_a": "http://127.0.0.1:37413",
+    "device_b": "http://127.0.0.1:38509"
+  },
+  "logs": {
+    "workorder": "/workspace/runtime/demo/logs/workorder.log",
+    "device_a": "/workspace/runtime/demo/logs/device_a.log",
+    "device_b": "/workspace/runtime/demo/logs/device_b.log"
+  }
+}

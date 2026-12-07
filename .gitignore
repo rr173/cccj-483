@@ -1,0 +1,5 @@
+# FlockLab runtime artifacts
+__pycache__/
+*.pyc
+runtime/manual/
+runtime/demo/logs/
