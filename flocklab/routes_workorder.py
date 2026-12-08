@@ -8,6 +8,7 @@ from typing import Any
 from .coords import analyze_feasibility, manifest_hash, target_map
 from .db import audit, connect
 from .quality import actual_map_from_cells, build_deviation, snapshot_actual_rows
+from .routes_powder_workorder import route_powder_workorder
 from .timeutil import now_iso, short_id
 from .web import ApiError
 
@@ -74,9 +75,16 @@ def route_workorder(h: Any, method: str, path: str, query: dict[str, list[str]],
             counts = {
                 table: conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
                 for table in ("devices", "patterns", "cloths", "batches", "handoffs",
-                              "handoff_receipts", "qc_corrections", "waste_reports", "deliveries")
+                              "handoff_receipts", "qc_corrections", "waste_reports", "deliveries",
+                              "powder_lots", "powder_orders", "powder_order_lines",
+                              "powder_returns", "powder_deactivations", "powder_device_acks",
+                              "powder_usage_reports")
             }
         return {"role": "workorder", "db": str(db_path), "counts": counts, "time": now}
+
+    powder_result = route_powder_workorder(h, method, path, query, body)
+    if powder_result is not None:
+        return powder_result
 
     if path == "/api/devices/register" and method == "POST":
         required = ["device_id", "name", "base_url", "template", "layer_thickness", "orientations"]

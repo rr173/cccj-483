@@ -7,9 +7,16 @@ from contextlib import closing
 from typing import Any
 
 from .coords import analyze_feasibility, manifest_hash, map_press, target_map
-from .db import audit, connect
+from . import powder as pw
+from .db import audit, begin_immediate, connect
 from .httpclient import HttpError, http_json
 from .quality import build_deviation, snapshot_actual_rows
+from .routes_powder_device import (
+    blocked_batches,
+    route_powder_device,
+    tank_snapshot,
+    tracking_enabled,
+)
 from .timeutil import now_iso, short_id
 from .web import ApiError
 
@@ -112,6 +119,10 @@ def route_device(h: Any, method: str, path: str, query: dict[str, list[str]], bo
     db_path = h.server.db_path
     parts = [p for p in path.split("/") if p]
     now = now_iso()
+
+    powder_result = route_powder_device(h, method, path, query, body)
+    if powder_result is not None:
+        return powder_result
 
     if path == "/api/device" and method == "GET":
         with closing(connect(db_path)) as conn:
@@ -263,6 +274,7 @@ def route_device(h: Any, method: str, path: str, query: dict[str, list[str]], bo
             return {
                 "device_id": get_meta(conn, "device_id"),
                 "db": str(db_path),
+                "powder_tracking_enabled": tracking_enabled(conn),
                 "counts": {
                     "claimed_batches": count("claimed_batches"),
                     "cloth_tasks": count("cloth_tasks"),
@@ -274,7 +286,23 @@ def route_device(h: Any, method: str, path: str, query: dict[str, list[str]], bo
                     "waste_pieces": count("waste_pieces"),
                     "qc_corrections": count("qc_corrections"),
                     "deliveries": count("deliveries"),
+                    "powder_inventory": count("powder_inventory"),
+                    "powder_orders_local": count("powder_orders_local"),
+                    "mixing_tank_events": count("mixing_tank_events"),
+                    "powder_returns_local": count("powder_returns_local"),
+                    "powder_notices": count("powder_notices"),
+                    "powder_usage": count("powder_usage"),
                 },
+                "mixing_tank": tank_snapshot(conn),
+                "blocked_batches": sorted(blocked_batches(conn)),
+                "powder_inventory": [
+                    {**dict(r), "sources": loads(r["sources_json"], {})}
+                    for r in conn.execute(
+                        "SELECT * FROM powder_inventory ORDER BY lot_id, order_id")],
+                "powder_usage": [
+                    {**dict(r), "composition": loads(r["composition_json"], {}),
+                     "cells": json.loads(r["cells_json"]) if r["cells_json"] else []}
+                    for r in conn.execute("SELECT * FROM powder_usage ORDER BY created_at")],
                 "waste_pieces": [{**dict(r), "locations": loads(r["locations_json"], [])}
                                  for r in conn.execute("SELECT * FROM waste_pieces ORDER BY created_at")],
                 "seals": [dict(r) for r in conn.execute("SELECT seal_id,cloth_id,manifest_hash,sealed_at FROM seals ORDER BY sealed_at")],
@@ -355,6 +383,7 @@ def create_press(h: Any, body: dict[str, Any], now: str) -> dict[str, Any]:
         raise bad(400, "MIRROR_NOT_AVAILABLE", "this device's configured orientations do not include mirror flips")
     key = body.get("idempotency_key")
     with closing(connect(h.server.db_path)) as conn:
+        begin_immediate(conn)
         task = conn.execute("SELECT * FROM cloth_tasks WHERE cloth_id=?", (cid,)).fetchone()
         if not task:
             raise bad(404, "CLOTH_TASK_NOT_FOUND", f"cloth {cid} was not claimed/received by this device")
@@ -373,12 +402,31 @@ def create_press(h: Any, body: dict[str, Any], now: str) -> dict[str, Any]:
         if key:
             old = conn.execute("SELECT * FROM press_events WHERE idempotency_key=?", (key,)).fetchone()
             if old:
+                # 同号改内容拒绝：重送必须与首次成功请求一致，才按幂等返回且不重复记账。
+                new_hash = pw.content_hash(
+                    "POST /api/presses",
+                    {k: v for k, v in body.items() if k != "request_id"})
+                if old["content_hash"] and old["content_hash"] != new_hash:
+                    raise bad(409, "PRESS_REQUEST_CONFLICT",
+                              f"幂等号 {key} 已用于内容不同的实压；同号改内容拒绝，不产生新压痕",
+                              {"idempotency_key": key, "original_press_id": old["press_id"]})
                 layers = conn.execute("SELECT * FROM press_layers WHERE press_id=? ORDER BY id", (old["press_id"],)).fetchall()
-                return {
+                replay_result = {
                     "idempotent": True, "press_id": old["press_id"],
                     "layers": [dict(r) for r in layers],
                     "state": cloth_state(conn, cid),
                 }
+                usage_row = conn.execute(
+                    "SELECT * FROM powder_usage WHERE press_id=?", (old["press_id"],)
+                ).fetchone()
+                if usage_row:
+                    comp = loads(usage_row["composition_json"], {})
+                    replay_result["powder_usage"] = {
+                        "press_id": old["press_id"],
+                        "usage_weight_mg": usage_row["usage_weight"],
+                        "composition": comp,
+                    }
+                return replay_result
         template = default_template(conn)
         if body.get("template_id") and body["template_id"] != template["template_id"]:
             raise bad(404, "TEMPLATE_NOT_FOUND", body["template_id"])
@@ -395,15 +443,46 @@ def create_press(h: Any, body: dict[str, Any], now: str) -> dict[str, Any]:
             )
         except ValueError as exc:
             raise bad(400, "INVALID_PLACEMENT", str(exc)) from exc
+
+        # ---- 领退料/追批：启用用粉记录后的实压必须实报实扣 ----------------
+        powder_info: dict[str, Any] | None = None
+        if tracking_enabled(conn):
+            usage_weight = body.get("usage_weight")
+            if usage_weight is None:
+                raise bad(409, "USAGE_WEIGHT_REQUIRED",
+                          "本机已启用用粉记录：每次实压必须报正整数毫克的实际用量 usage_weight",
+                          {"cloth_id": cid})
+            usage_weight = pw.positive_int(usage_weight, "usage_weight")
+            tank = tank_snapshot(conn)
+            if tank["weight"] < usage_weight:
+                # 粉不够：在写任何压痕/槽事件之前拒绝，不留压痕、不扣粉。
+                raise bad(409, "INSUFFICIENT_POWDER",
+                          f"混料槽仅 {tank['weight']}mg，本次实压需要 {usage_weight}mg；"
+                          "粉不够不能留下压痕",
+                          {"tank_weight": tank["weight"], "requested": usage_weight})
+            blocked = blocked_batches(conn)
+            hit = pw.contains_any(tank["sources"], blocked)
+            if hit:
+                # 已确认停用通知的设备必须拦住含该批的用粉；粉仍在槽内，不扣不留痕。
+                raise bad(409, "BATCH_DEACTIVATED_BLOCKED",
+                          f"混料槽含已停用原粉批号 {hit}，本机已收到通知，禁止用粉实压",
+                          {"blocked_batches": hit, "tank_sources": tank["sources"]})
+            taken, remaining = pw.split_sources(tank["sources"], usage_weight)
+            powder_info = {"usage_weight": usage_weight, "taken": taken,
+                           "remaining": remaining, "tank_before": tank["sources"]}
+
         press_id = body.get("press_id") or short_id("PRESS")
         thickness = int(template["layer_thickness"])
+        content_hash_value = pw.content_hash(
+            "POST /api/presses",
+            {k: v for k, v in body.items() if k != "request_id"})
         conn.execute(
             """INSERT INTO press_events(press_id,cloth_id,batch_id,template_id,orientation,face,mirror,
-               origin_x,origin_y,layer_thickness,idempotency_key,note,created_at)
-               VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?)""",
+               origin_x,origin_y,layer_thickness,idempotency_key,note,created_at,content_hash)
+               VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?,?)""",
             (press_id, cid, body.get("batch_id") or task["batch_id"], template["template_id"],
              orientation, face, int(body.get("origin_x", 0)), int(body.get("origin_y", 0)),
-             thickness, key, body.get("note"), now),
+             thickness, key, body.get("note"), now, content_hash_value),
         )
         for m in mapped:
             conn.execute(
@@ -411,11 +490,29 @@ def create_press(h: Any, body: dict[str, Any], now: str) -> dict[str, Any]:
                    VALUES(?,?,?,?,?,?,?)""",
                 (press_id, cid, m["x"], m["y"], m["raw_x"], m["raw_y"], thickness),
             )
+        if powder_info is not None:
+            # 压痕与扣粉在同一个立即事务里：对外等价于一个完整先后顺序。
+            conn.execute(
+                """INSERT INTO mixing_tank_events(event_id,kind,weight,sources_before_json,
+                   sources_after_json,ref_id,created_at) VALUES(?, 'use', ?, ?, ?, ?, ?)""",
+                (short_id("TE"), powder_info["usage_weight"],
+                 pw.dumps(powder_info["tank_before"]), pw.dumps(powder_info["remaining"]),
+                 press_id, now),
+            )
+            conn.execute(
+                """INSERT INTO powder_usage(press_id,cloth_id,batch_id,usage_weight,
+                   composition_json,cells_json,synced,created_at)
+                   VALUES(?,?,?,?,?,?,0,?)""",
+                (press_id, cid, body.get("batch_id") or task["batch_id"],
+                 powder_info["usage_weight"], pw.dumps(powder_info["taken"]),
+                 json.dumps(mapped, ensure_ascii=False, sort_keys=True), now),
+            )
         conn.execute("UPDATE cloth_tasks SET status='in_production',updated_at=? WHERE cloth_id=?", (now, cid))
         audit(conn, "device", "press", press_id, "apply_layer",
-              {"cloth_id": cid, "orientation": orientation, "face": face, "cells": mapped}, now)
+              {"cloth_id": cid, "orientation": orientation, "face": face, "cells": mapped,
+               "usage_weight": powder_info["usage_weight"] if powder_info else None}, now)
         conn.commit()
-        return {
+        result = {
             "ok": True, "press_id": press_id, "cloth_id": cid,
             "device_id": h.server.config.get("device_id"),
             "template_id": template["template_id"], "integer_thickness": thickness,
@@ -424,6 +521,14 @@ def create_press(h: Any, body: dict[str, Any], now: str) -> dict[str, Any]:
             "unified_layers": mapped,
             "state": cloth_state(conn, cid),
         }
+        if powder_info is not None:
+            result["powder_usage"] = {
+                "press_id": press_id, "usage_weight_mg": powder_info["usage_weight"],
+                "composition": powder_info["taken"],
+                "tank_after": {"weight": pw.total_weight(powder_info["remaining"]),
+                               "sources": powder_info["remaining"]},
+            }
+        return result
 
 
 def seal_cloth(h: Any, cid: str, body: dict[str, Any], now: str) -> dict[str, Any]:
@@ -445,6 +550,15 @@ def seal_cloth(h: Any, cid: str, body: dict[str, Any], now: str) -> dict[str, An
         layers = [dict(r) for r in layer_rows]
         actual = effective_actual(conn, cid)
         waste = [dict(r) for r in conn.execute("SELECT * FROM waste_pieces WHERE cloth_id=? ORDER BY created_at", (cid,))]
+        powder_usage = [
+            {
+                "press_id": r["press_id"], "usage_weight": r["usage_weight"],
+                "composition": loads(r["composition_json"], {}),
+                "cells": json.loads(r["cells_json"]) if r["cells_json"] else [],
+                "created_at": r["created_at"],
+            }
+            for r in conn.execute("SELECT * FROM powder_usage WHERE cloth_id=? ORDER BY created_at", (cid,))
+        ]
         manifest_base = {
             "schema": "flocklab-manifest/1",
             "cloth_id": cid,
@@ -461,6 +575,13 @@ def seal_cloth(h: Any, cid: str, body: dict[str, Any], now: str) -> dict[str, An
             "press_count": conn.execute(
                 "SELECT COUNT(DISTINCT press_id) c FROM press_layers WHERE cloth_id=?", (cid,)
             ).fetchone()["c"],
+            "powder_usage": powder_usage,
+            "powder_unknown_press_ids": sorted(
+                {r["press_id"] for r in conn.execute(
+                    "SELECT DISTINCT press_id FROM press_layers WHERE cloth_id=?", (cid,))}
+                - {r["press_id"] for r in conn.execute(
+                    "SELECT press_id FROM powder_usage WHERE cloth_id=?", (cid,))}
+            ),
             "waste_pieces": [{**w, "locations": loads(w["locations_json"], [])} for w in waste],
             "note": body.get("note", "original machine sealed sample before cross-machine handoff"),
         }

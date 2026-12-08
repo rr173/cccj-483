@@ -146,6 +146,96 @@ CREATE TABLE IF NOT EXISTS audit_events (
     action TEXT NOT NULL,
     detail_json TEXT
 );
+
+-- 领退料与追批：工单台粉账（原粉批次 + 退回混粉批次）
+CREATE TABLE IF NOT EXISTS powder_lots (
+    lot_id TEXT PRIMARY KEY,
+    lot_type TEXT NOT NULL,              -- raw=原粉批次, mixed=退回混粉
+    initial_weight INTEGER NOT NULL,
+    available_weight INTEGER NOT NULL,
+    status TEXT NOT NULL,                -- active / deactivated
+    sources_json TEXT NOT NULL,          -- 原粉为 []；混粉为成分批号->毫克
+    origin_return_id TEXT,
+    deactivated_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_orders (
+    order_id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    status TEXT NOT NULL,                -- in_transit / received
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_order_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    lot_id TEXT NOT NULL,
+    lot_type TEXT NOT NULL,
+    dispatch_weight INTEGER NOT NULL,
+    received_weight INTEGER NOT NULL DEFAULT 0,
+    sources_json TEXT NOT NULL,          -- 本行实物的成分批号->毫克
+    status TEXT NOT NULL,                -- in_transit / received
+    dispatched_at TEXT NOT NULL,
+    received_at TEXT,
+    UNIQUE(order_id, lot_id)
+);
+
+CREATE TABLE IF NOT EXISTS powder_returns (
+    return_id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    lot_id TEXT,                         -- 原粉退回时的来源批号
+    lot_type TEXT NOT NULL,              -- raw / mixed
+    weight INTEGER NOT NULL,
+    sources_json TEXT NOT NULL,
+    status TEXT NOT NULL,                -- in_transit / received
+    device_created_at TEXT NOT NULL,
+    requested_at TEXT NOT NULL,
+    received_at TEXT,
+    new_lot_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS powder_deactivations (
+    batch_id TEXT PRIMARY KEY,
+    reason TEXT,
+    deactivated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_device_acks (
+    batch_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    acked_at TEXT NOT NULL,
+    pre_notice_press_ids_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (batch_id, device_id)
+);
+
+CREATE TABLE IF NOT EXISTS powder_usage_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_press_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    press_id TEXT NOT NULL,
+    cloth_id TEXT NOT NULL,
+    batch_id TEXT,
+    occurred_at TEXT NOT NULL,
+    usage_weight INTEGER NOT NULL,
+    composition_json TEXT NOT NULL,
+    cells_json TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    UNIQUE(device_id, press_id)
+);
+
+CREATE TABLE IF NOT EXISTS powder_request_log (
+    request_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (scope, request_id)
+);
 """
 
 SCHEMA_DEVICE = """
@@ -300,6 +390,75 @@ CREATE TABLE IF NOT EXISTS audit_events (
     action TEXT NOT NULL,
     detail_json TEXT
 );
+
+-- 领退料与追批：设备本机粉账
+CREATE TABLE IF NOT EXISTS powder_inventory (
+    lot_id TEXT NOT NULL,                -- 来源批号（原粉批号或混粉批号）
+    lot_type TEXT NOT NULL,              -- raw / mixed
+    remaining_weight INTEGER NOT NULL,
+    sources_json TEXT NOT NULL,          -- 成分批号->毫克（原粉为仅自身）
+    order_id TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (lot_id, order_id)
+);
+
+CREATE TABLE IF NOT EXISTS powder_orders_local (
+    order_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,                -- in_transit / received
+    lines_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    received_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS mixing_tank_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT UNIQUE,
+    kind TEXT NOT NULL,                  -- load / use / return / clear
+    weight INTEGER NOT NULL,
+    sources_before_json TEXT NOT NULL,
+    sources_after_json TEXT NOT NULL,
+    ref_id TEXT,                         -- press_id / return_id
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_returns_local (
+    return_id TEXT PRIMARY KEY,
+    lot_id TEXT,
+    lot_type TEXT NOT NULL,              -- raw / mixed / tank
+    weight INTEGER NOT NULL,
+    sources_json TEXT NOT NULL,
+    status TEXT NOT NULL,                -- in_transit / received / rejected
+    created_at TEXT NOT NULL,
+    received_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS powder_notices (
+    batch_id TEXT PRIMARY KEY,
+    reason TEXT,
+    noticed_at TEXT NOT NULL,            -- 本机实际收到（确认）通知的时间
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_usage (
+    press_id TEXT PRIMARY KEY,
+    cloth_id TEXT NOT NULL,
+    batch_id TEXT,
+    usage_weight INTEGER NOT NULL,
+    composition_json TEXT NOT NULL,
+    cells_json TEXT NOT NULL,
+    synced INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS powder_request_log (
+    request_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (scope, request_id)
+);
 """
 
 
@@ -343,9 +502,27 @@ def init_db(db_path: str | Path, role: str) -> None:
         conn.execute(
             "INSERT OR IGNORE INTO meta(key,value) VALUES('created_at',datetime('now'))"
         )
+        if role == "device":
+            # 旧版设备库的压痕表没有内容哈希列；幂等追加上线领退料能力所需列。
+            existing = {r["name"] for r in conn.execute("PRAGMA table_info(press_events)")}
+            if "content_hash" not in existing:
+                conn.execute("ALTER TABLE press_events ADD COLUMN content_hash TEXT")
         conn.commit()
     finally:
         conn.close()
+
+
+def begin_immediate(conn: sqlite3.Connection) -> None:
+    """Open a write transaction immediately so concurrent mutations serialize.
+
+    SQLite's default deferred locking would only take the write lock at the
+    first DML statement; ``BEGIN IMMEDIATE`` takes it up front, which makes the
+    press-vs-deactivation/load/return interleaving equivalent to one complete
+    total ordering.  Callers must still commit/roll back via the connection's
+    context manager.
+    """
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
 
 
 def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:

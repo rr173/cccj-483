@@ -1,0 +1,1 @@
+{"device_id": "DEV-A", "name": "甲机：横向双格 R0", "template": {"template_id": "T-H2", "name": "双格", "width": 2, "height": 1, "cells": [[0, 0], [1, 0]]}, "layer_thickness": 1, "orientations": [0]}

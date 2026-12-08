@@ -1,0 +1,106 @@
+
+=== 0. 启动三个独立进程并登记设备/图案/样布/批次 ===
+  · 两机各领自己的生产批次；粉账与生产批次相互独立，按原粉批号记重量
+
+=== 1. 工单台按原粉批号登记正整数毫克重量 ===
+  [PASS] 登记原粉 RB-1 1000mg — {}
+  [PASS] 登记原粉 RB-2 500mg — {}
+  [PASS] 登记原粉 RB-3 300mg — {}
+  [PASS] 非正整数毫克被拒绝 — got HTTP 400/BAD_WEIGHT: weight 必须是正整数毫克
+  [PASS] 同号改内容被拒绝，原登记不重复记账 — got HTTP 409/REQUEST_CONFLICT: 请求号 req-dup-lot 已用于不同内容的操作；同号改内容被拒绝，原操作不重复记账
+  [PASS] 三个演示原粉批号可拨库存合计 1800mg — [["RB-1", 1000], ["RB-2", 500], ["RB-3", 300], ["RB-9", 10]]
+
+=== 2. 同一原粉分批拨给两台；拨出即扣可拨库存，未确认前设备不可用 ===
+  [PASS] 拨料单建立后处于在途状态
+  [PASS] RB-1 拨出 600mg 后可拨库存剩 400mg — available=400
+  [PASS] 可拨库存不足时拒绝新拨 — got HTTP 409/INSUFFICIENT_POWDER: 批号 RB-3 可拨库存 300mg，本次需拨 999mg
+  [PASS] 同号拨料单改内容被请求号幂等表拒绝，不重复记账 — got HTTP 409/REQUEST_CONFLICT: 请求号 order_id:PO-A1 已用于不同内容的操作；同号改内容被拒绝，原操作不重复记账
+  [PASS] 设备甲未确认收货前本机没有可用粉
+  [PASS] 两机确认收到并回执工单台
+  [PASS] 工单台拨料单转为已接收
+  [PASS] 设备甲只可用已确认收到的粉 — [["RB-1", 400], ["RB-2", 200]]
+  [PASS] 接收重送幂等，不重复入账
+
+=== 3. 启用用粉记录；混料槽均匀混合，余粉继承全部原粉来源 ===
+  [PASS] 甲机启用用粉记录
+  [PASS] 槽内 400mg 混粉保留 RB-1/RB-2 成分 — {"RB-1": 300, "RB-2": 100}
+  [PASS] 加料后未入槽库存同步扣除 — [["RB-1", 100], ["RB-2", 100]]
+  [PASS] 未入槽粉不够时加料被拒绝 — got HTTP 409/INSUFFICIENT_POWDER: RB-1 未入槽库存仅 100mg，需要 500mg
+
+=== 4. 每次实压报实际用量并从槽中扣除，批号+统一格位留痕 ===
+  [PASS] 实压统一坐标 (0,1)/(1,1)
+  [PASS] 80mg 按槽内 3:1 比例继承两种原粉 — {"RB-1": 60, "RB-2": 20}
+  [PASS] 混料槽扣除 80mg 后余 320mg，成分比例不变 — {"RB-1": 240, "RB-2": 80}
+  [PASS] 粉不够时实压被拒绝 — got HTTP 409/INSUFFICIENT_POWDER: 混料槽仅 320mg，本次实压需要 99999mg；粉不够不能留下压痕
+  [PASS] 被拒绝的实压没有压痕，粉也仍在槽里
+  [PASS] 启用后漏报实际用量被拒绝 — got HTTP 409/USAGE_WEIGHT_REQUIRED: 本机已启用用粉记录：每次实压必须报正整数毫克的实际用量 usage_weight
+  [PASS] 同号改内容的实压被拒绝 — got HTTP 409/PRESS_REQUEST_CONFLICT: 幂等号 P-POW-1 已用于内容不同的实压；同号改内容拒绝，不产生新压痕
+  [PASS] 实压原请求重送幂等返回，不重复扣粉
+
+=== 5. 混合余粉部分退回；工单台收货后另立混粉批次并可再次拨用 ===
+  [PASS] 设备办成退料立即扣槽，退粉继承两种来源 — {"RB-1": 90, "RB-2": 30}
+  [PASS] 槽内剩余 200mg 仍按 3:1 均匀混合 — {"RB-1": 150, "RB-2": 50}
+  [PASS] 退料在工单台确认收货前处于在途，不计库存
+  [PASS] 退回混粉与原粉分开登记，新立混粉批号 RM-PR-MIX-1
+  [PASS] 混粉批次保留全部原粉来源 — {"RB-1": 90, "RB-2": 30}
+  [PASS] 未入槽原粉也可部分退回，本机立即扣除
+  [PASS] 原粉退回确认后加回原批号库存（500-200+40=340） — available=340
+  [PASS] 混粉批次可再次拨用，成分随拨料行带到设备
+  [PASS] 乙机接收再拨混粉
+  [PASS] 乙机槽内混粉按 80/120 比例继承 RB-1/RB-2 原批号 — {"RB-1": 60, "RB-2": 20}
+  [PASS] 乙机实压同样按比例继承原粉来源 — {"RB-1": 45, "RB-2": 15}
+
+=== 6. 停用通知晚到：乙机离线实压，恢复后把真实实压追到样布格位 ===
+  [PASS] 未收到通知的设备仍可离线用已领粉实压
+  [PASS] 离线实压照实记录成分与用量 — {"RB-1": 8, "RB-2": 2}
+  [PASS] 乙机本地有 2 条待补报用粉记录（含离线实压） — ["P-POW-B1", "P-POW-B-OFFLINE"]
+  [PASS] 工单台停用 RB-1
+  [PASS] 工单台禁止新拨含停用批的原粉 — got HTTP 409/DISPATCH_BLOCKED_BATCH: 批号 RB-1 含已停用成分 ['RB-1']，工单台禁止新拨
+  [PASS] 含停用批的混粉同样禁止新拨 — got HTTP 409/DISPATCH_BLOCKED_BATCH: 批号 RM-PR-MIX-1 含已停用成分 ['RB-1']，工单台禁止新拨
+  [PASS] 甲机收到停用通知并回确认 — [{"batch_id": "RB-1", "ok": true, "response": {"ok": true, "batch_id": "RB-1", "device_id": "DEV-A", "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-1"]}}]
+  [PASS] 已确认通知的甲机拦住含 RB-1 的用粉 — got HTTP 409/BATCH_DEACTIVATED_BLOCKED: 混料槽含已停用原粉批号 ['RB-1']，本机已收到通知，禁止用粉实压
+  [PASS] 被拦截后粉仍在甲机槽内，等待复检/退料 — {"RB-1": 150, "RB-2": 50}
+  [PASS] 乙机恢复通信后照实补报离线实压，不重复记账 — [{"press_id": "P-POW-B1", "ok": true}, {"press_id": "P-POW-B-OFFLINE", "ok": true}]
+  [PASS] 停用通知晚到：乙机此时才确认 RB-1
+  [PASS] 乙机确认通知后也拦住含 RB-1 的用粉 — got HTTP 409/BATCH_DEACTIVATED_BLOCKED: 混料槽含已停用原粉批号 ['RB-1']，本机已收到通知，禁止用粉实压
+
+=== 7. 按停用批号追批：样布、实压、统一格位、库存与在途一目了然 ===
+  [PASS] 甲机在线实压用粉记录同步工单台 — ["P-POW-1"]
+  [PASS] 离线实压 P-POW-B-OFFLINE 被追到，与在线实压并列 — ["P-POW-1", "P-POW-B-OFFLINE", "P-POW-B1"]
+  [PASS] 列出受影响的统一格位（含离线压到的 (1,2)/(1,3) 与乙机在线三格） — [[0, 1], [1, 1], [1, 2], [1, 3], [2, 1], [2, 2], [2, 3]]
+  [PASS] 受影响样布为 CL-P1 与 CL-P4 — [{"cloth_id": "CL-P1", "status": "assigned", "delivered_at": null}, {"cloth_id": "CL-P4", "status": "assigned", "delivered_at": null}]
+  [PASS] 工单台已知 RB-1 剩余库存列入涉批库存 — {"lots": [{"lot_id": "RB-1", "lot_type": "raw", "available_weight": 400, "batch_share_mg": 400, "status": "deactivated"}, {"lot_id": "RM-PR-MIX-1", "lot_type": "mixed", "available_weight": 40, "batch_share_mg": 30, "status": "active"}], "total_weight_mg": 440}
+  [PASS] 甲机已确认且实压报齐：不再待核
+  [PASS] 乙机离线实压补报齐并确认通知后不再待核 — {"device_id": "DEV-B", "notice_acked": true, "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-B-OFFLINE", "P-POW-B1"], "missing_press_ids": [], "pending_verification": false, "pending_reasons": []}
+  · 构造待核场景：停用 RB-3 期间让乙机保留一条未补报的通知前实压
+  [PASS] 乙机重启后混料槽余粉仍在（SQLite 持久化）
+  [PASS] 停用前的 RB-3 实压先记录在设备本地
+  [PASS] 甲机确认 RB-3 通知，确认载荷含通知前实压 P-POW-RB3-PRE
+  [PASS] 通知生效前实压未报齐时，甲机标明仍待核 — {"device_id": "DEV-A", "notice_acked": true, "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-1", "P-POW-RB3-PRE"], "missing_press_ids": ["P-POW-RB3-PRE"], "pending_verification": true, "pending_reasons": ["通知生效前的实压还未报齐"]}
+  [PASS] 补报齐后待核标记解除
+  [PASS] 乙机未确认 RB-3 通知，保持待核
+
+=== 8. 换机/交付样布仍可追原压层；未记录用粉的旧压层来源未知 ===
+  [PASS] 关闭追踪后的旧压层不产生用粉记录
+  [PASS] 封样清单显式标注来源未知的旧压层
+  [PASS] CL-P1 经乙机交付，原交付记录保留
+  [PASS] 已交付的 CL-P1 仍按原压层追到 RB-1 — {"cloth_id": "CL-P1", "status": "delivered", "delivered_at": "2026-12-08T00:13:33+00:00"}
+  [PASS] 未记录用粉的旧压层在追批结果中标为来源未知，交接记录保留 — [{"device_id": "DEV-A", "press_id": "P-OLD-NOUSAGE", "cloth_id": "CL-OLD", "handoff_id": "H-OLD", "source": "unknown", "reason": "未记录用粉的旧压层，来源未知；原交付/交接记录保留"}]
+
+=== 9. 并发：实压与停用通知/加料/退料并发，结果符合某个完整先后顺序 ===
+  [PASS] 并发请求无一产生 5xx/非法错误 — []
+  [PASS] 无论通知何时插入，扣粉总量与成功实压数严格一致（单一顺序） — 成功实压 1 次，通知后拒绝 2 次，槽余 40mg
+  [PASS] 三次实压在某个完整先后顺序下要么成功扣粉、要么被停用/缺粉拒绝，无部分留痕 — {"ok": 1, "rejected": ["BATCH_DEACTIVATED_BLOCKED", "BATCH_DEACTIVATED_BLOCKED"]}
+  [PASS] 乙机最终已确认 RB-2 停用通知
+  [PASS] 用粉记录为追加式历史，并发下无丢失 — {"claimed_batches": 1, "cloth_tasks": 3, "press_events": 3, "press_layers": 9, "seals": 0, "inbound_handoffs": 2, "inbound_layers": 4, "waste_pieces": 0, "qc_corrections": 0, "deliveries": 1, "powder_inventory": 1, "powder_orders_local": 3, "mixing_tank_events": 6, "powder_returns_local": 0, "powder_notices": 3, "powder_usage": 3}
+
+=== 10. 重启续办与全局不变量汇总 ===
+  [PASS] 重启后用原拨料单号同内容续办，返回首次响应，不重复扣库存
+  [PASS] 拨料单最终状态仍为已接收
+  [PASS] 停用状态在工单台重启后保留
+  [PASS] 乙机重启后混料槽余量与成分不变 — {"RB-2": 40}
+  [PASS] 重启后同号改内容仍被拒绝 — got HTTP 409/REQUEST_CONFLICT: 请求号 req-restart-conflict 已用于不同内容的操作；同号改内容被拒绝，原操作不重复记账
+  · 工单台粉账计数：{"powder_lots": 6, "powder_orders": 5, "powder_order_lines": 6, "powder_returns": 2, "powder_deactivations": 3, "powder_device_acks": 5, "powder_usage_reports": 4}
+  [PASS] 工单台收齐在线/离线/补报的用粉上报
+  [PASS] RB-1/RB-2/RB-3 三个停用通知均在账
+  [PASS] 追批输出库存/在途/设备待核完整结构 — 库存 440mg，在途 0mg

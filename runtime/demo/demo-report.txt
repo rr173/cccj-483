@@ -1,6 +1,6 @@
 
 === 0. 启动三个可独立启停的 SQLite HTTP 进程 ===
-  · 工单台 http://127.0.0.1:47969 / 甲机 http://127.0.0.1:37413 / 乙机 http://127.0.0.1:38509
+  · 工单台 http://127.0.0.1:46641 / 甲机 http://127.0.0.1:55527 / 乙机 http://127.0.0.1:40601
   · 各自数据库：/workspace/runtime/demo/workorder.db、device_a.db、device_b.db
   [PASS] 甲机可用朝向为 R0 — [0]
   [PASS] 乙机可用朝向为 R90 — [90]
@@ -33,7 +33,7 @@
   [PASS] CL-002 反面 R0 经 face 换算后与正面坐标统一累加 — face=back, layers=[(1, 1), (0, 1)]
   [PASS] 废片样布的实际压痕仍被完整记录 — [(0, 0), (1, 0)]
   [PASS] 废片记录已追加到甲机数据库 — 留空格 (0,0)/(1,0) 上限为 0，实际压入整数厚度 1，无法通过后续压层消除
-  [PASS] 离线期间共记录 8 条实际压痕事件 — {"claimed_batches": 1, "cloth_tasks": 3, "press_events": 8, "press_layers": 16, "seals": 0, "inbound_handoffs": 0, "inbound_layers": 0, "waste_pieces": 1, "qc_corrections": 0, "deliveries": 0}
+  [PASS] 离线期间共记录 8 条实际压痕事件 — {"claimed_batches": 1, "cloth_tasks": 3, "press_events": 8, "press_layers": 16, "seals": 0, "inbound_handoffs": 0, "inbound_layers": 0, "waste_pieces": 1, "qc_corrections": 0, "deliveries": 0, "powder_inventory": 0, "powder_orders_local": 0, "mixing_tank_events": 0, "powder_returns_local": 0, "powder_notices": 0, "powder_usage": 0}
   [PASS] 离线废片 1 条
 
 === 5. 重启工单台；重排已领批被拒绝，历史不被覆盖 ===
@@ -44,7 +44,7 @@
   [PASS] 批次仍归甲机，未被重排覆盖
 
 === 6. 原机完成封样；封样后本机继续压被锁 ===
-  [PASS] CL-001 封样清单含 5 次压层/10 个格层和哈希 — 09b36044712e1fa9
+  [PASS] CL-001 封样清单含 5 次压层/10 个格层和哈希 — 92a673839c5b9164
   [PASS] 甲机封样后不能再压 CL-001 — got HTTP 409/CLOTH_SEALED: CL-001 已由本机封样（SEAL-C1）；原机封样后不得继续压，须走交接核对
   [PASS] CL-002 封样清单含 2 次压层（含反面）
 
@@ -53,7 +53,7 @@
   [PASS] 乙机接收 CL-001 原实压清单，但状态为待核对
   [PASS] 迟到接管回执已登记
   [PASS] 仅有迟到回执/已接收未核对时，乙机同一布仍不能压 — got HTTP 409/HANDOFF_NOT_VERIFIED: 接管单 H-C1 尚未完成目标接收与原实压核对；回执不能解锁
-  [PASS] 乙机重算哈希核对原实压成功并回传工单台 — 09b36044712e1fa9
+  [PASS] 乙机重算哈希核对原实压成功并回传工单台 — 92a673839c5b9164
   [PASS] CL-002 同样完成接收+原实压核对
 
 === 8. 局部 QC 厚度订正；重新可行性判断后只有 CL-001 可按原目标续压 ===
@@ -90,9 +90,9 @@
   [PASS] 废片 CL-W01 不能重定目标 — got HTTP 409/WASTE_CLOTH_LOCKED: CL-W01 已判废，不能重定目标
 
 === 12. 汇总数据库与进程独立性 ===
-  · 工单台库计数：{"devices": 2, "patterns": 3, "cloths": 4, "batches": 1, "handoffs": 2, "handoff_receipts": 1, "qc_corrections": 2, "waste_reports": 1, "deliveries": 2}
-  · 甲机库计数：{"claimed_batches": 1, "cloth_tasks": 3, "press_events": 8, "press_layers": 16, "seals": 2, "inbound_handoffs": 0, "inbound_layers": 0, "waste_pieces": 1, "qc_corrections": 0, "deliveries": 0}
-  · 乙机库计数：{"claimed_batches": 0, "cloth_tasks": 2, "press_events": 3, "press_layers": 9, "seals": 0, "inbound_handoffs": 2, "inbound_layers": 14, "waste_pieces": 0, "qc_corrections": 1, "deliveries": 2}
+  · 工单台库计数：{"devices": 2, "patterns": 3, "cloths": 4, "batches": 1, "handoffs": 2, "handoff_receipts": 1, "qc_corrections": 2, "waste_reports": 1, "deliveries": 2, "powder_lots": 0, "powder_orders": 0, "powder_order_lines": 0, "powder_returns": 0, "powder_deactivations": 0, "powder_device_acks": 0, "powder_usage_reports": 0}
+  · 甲机库计数：{"claimed_batches": 1, "cloth_tasks": 3, "press_events": 8, "press_layers": 16, "seals": 2, "inbound_handoffs": 0, "inbound_layers": 0, "waste_pieces": 1, "qc_corrections": 0, "deliveries": 0, "powder_inventory": 0, "powder_orders_local": 0, "mixing_tank_events": 0, "powder_returns_local": 0, "powder_notices": 0, "powder_usage": 0}
+  · 乙机库计数：{"claimed_batches": 0, "cloth_tasks": 2, "press_events": 3, "press_layers": 9, "seals": 0, "inbound_handoffs": 2, "inbound_layers": 14, "waste_pieces": 0, "qc_corrections": 1, "deliveries": 2, "powder_inventory": 0, "powder_orders_local": 0, "mixing_tank_events": 0, "powder_returns_local": 0, "powder_notices": 0, "powder_usage": 0}
   [PASS] 工单台保存 CL-001/CL-002 两个确认交付
   [PASS] 两台设备各自保存封样/接管核对记录
   [PASS] 三个进程分别拥有独立 SQLite 数据库文件

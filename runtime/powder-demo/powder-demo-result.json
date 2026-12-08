@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "check_count": 81,
+  "failed": [],
+  "runtime_dir": "/workspace/runtime/powder-demo",
+  "urls": {
+    "workorder": "http://127.0.0.1:44033",
+    "device_a": "http://127.0.0.1:40767",
+    "device_b": "http://127.0.0.1:33167"
+  }
+}
