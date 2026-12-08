@@ -1,0 +1,103 @@
+
+=== 0. 启动工单台（裁拼服务全部在工单台处理，无需设备进程） ===
+  [PASS] 工单台健康检查返回 role=workorder — {"ok": true, "role": "workorder", "device_id": null, "db": "/workspace/runtime/cutting-demo/workorder.db", "time": "2026-12-08T03:07:27+00:00"}
+  · 工单台地址 http://127.0.0.1:40687，数据库 /workspace/runtime/cutting-demo/workorder.db
+
+=== 1. 已交付样布不可登记；登记校验先于落账 ===
+  · 旧生产流程中 CL-LEGACY-DEL 已交付（POST /api/deliveries）
+  [PASS] 已交付样布登记裁拼原料被拒绝 — got HTTP 409/CUT_CLOTH_DELIVERED: 样布 CL-LEGACY-DEL 在工单台已有已交付记录；已交付的样布不可登记为裁拼原料
+  [PASS] 允许留用格位越界返回 400 — got HTTP 400/REUSE_CELL_OUT_OF_GRID: 允许留用格位 (9,0) 超出样布 6x4
+  [PASS] 缺少设备封样清单返回 400 — got HTTP 400/MISSING_MANIFEST: manifest 必填：对应的设备封样清单（含统一坐标与实际厚度 actual_cells）
+
+=== 2. 登记收回的报废样布：封样清单统一坐标/实际厚度 + 允许留用格位 ===
+  [PASS] CL-SCRAP-A 登记成功（6x4，12 个允许留用格） — {"grid_cells": 24, "reuse_cells": 12, "taken_cells": 0, "available_cells": 12, "zero_thickness_reuse_cells": 0, "retest_count": 0}
+  [PASS] 留用格包含 6 个厚度为零的布格（零厚度允许登记/裁用）
+  [PASS] CL-SCRAP-R 是 1x1、厚度 2 的唯一格原料
+  [PASS] 同一登记内容（留用格顺序不同）重复提交返回原记录
+  [PASS] 已登记样布改留用清单被拒绝（厚度变化走复测） — got HTTP 409/CUT_CLOTH_EXISTS: 样布 CL-SCRAP-A 已登记为裁拼原料；封样清单/留用格不可覆盖，新的实测厚度请用 POST /api/cut/cloths/{cloth_id}/retest
+  [PASS] 原料厚度取自封样清单统一坐标：CL-SCRAP-A(3,2)=3
+
+=== 3. 提交第一批展板规格：3 块板 / 4 个铺满槽位，系统求整批方案 ===
+  [PASS] 第一批整批拼齐：plan 状态 feasible — 槽位 4 个，搜索节点 4
+  ·     - 展板 B-JIA/S-JIA <- cloth:CL-SCRAP-A 裁切范围 {'x': 1, 'y': 0, 'w': 1, 'h': 4} 旋转 90° 厚度区间 [1, 3] 装后厚度矩阵=[[2, 3, 2, 1]]
+  ·         格位映射: (0,0)←源(1,3)[出处 CL-SCRAP-A(1,3) t=2], (1,0)←源(1,2)[出处 CL-SCRAP-A(1,2) t=3], (2,0)←源(1,1)[出处 CL-SCRAP-A(1,1) t=2], (3,0)←源(1,0)[出处 CL-SCRAP-A(1,0) t=1]
+  ·     - 展板 B-JIU/S-JIU <- cloth:CL-SCRAP-A 裁切范围 {'x': 3, 'y': 2, 'w': 2, 'h': 2} 旋转 0° 厚度区间 [2, 3] 装后厚度矩阵=[[3, 3], [2, 2]]
+  ·         格位映射: (0,0)←源(3,2)[出处 CL-SCRAP-A(3,2) t=3], (1,0)←源(4,2)[出处 CL-SCRAP-A(4,2) t=3], (0,1)←源(3,3)[出处 CL-SCRAP-A(3,3) t=2], (1,1)←源(4,3)[出处 CL-SCRAP-A(4,3) t=2]
+  ·     - 展板 B-LING/S-L0 <- cloth:CL-SCRAP-Z 裁切范围 {'x': 0, 'y': 0, 'w': 2, 'h': 2} 旋转 0° 厚度区间 [0, 0] 装后厚度矩阵=[[0, 0], [0, 0]]
+  ·         格位映射: (0,0)←源(0,0)[出处 CL-SCRAP-Z(0,0) t=0], (1,0)←源(1,0)[出处 CL-SCRAP-Z(1,0) t=0], (0,1)←源(0,1)[出处 CL-SCRAP-Z(0,1) t=0], (1,1)←源(1,1)[出处 CL-SCRAP-Z(1,1) t=0]
+  ·     - 展板 B-LING/S-L1 <- cloth:CL-SCRAP-A 裁切范围 {'x': 3, 'y': 0, 'w': 1, 'h': 2} 旋转 0° 厚度区间 [1, 2] 装后厚度矩阵=[[1], [2]]
+  ·         格位映射: (2,0)←源(3,0)[出处 CL-SCRAP-A(3,0) t=1], (2,1)←源(3,1)[出处 CL-SCRAP-A(3,1) t=2]
+  [PASS] S-JIA：CL-SCRAP-A 的 1x4 色阶竖条 R90 旋转成 4x1，装后厚度 [2,3,2,1] — [[2, 3, 2, 1]]
+  [PASS] S-JIU：CL-SCRAP-A 的 2x2 区块 R0 整块裁出，分给展板二
+  [PASS] S-L0：留空格 [0,0] 由 CL-SCRAP-Z 的 2x2 零厚度裸布整块填充
+  [PASS] S-L1：展板三的 1x2 色带由 CL-SCRAP-A 另一处 1x2 矩形提供 — 同一块 CL-SCRAP-A 被多槽位取不同格，且整批格位互不重叠
+  [PASS] 整批 4 个裁片共取 14 个源格，两两不重复（同布同格整批最多取一次）
+  · 原料分配汇总：[{"source_kind": "cloth", "source_id": "CL-SCRAP-A", "pieces": 3, "cells": 10}, {"source_kind": "cloth", "source_id": "CL-SCRAP-Z", "pieces": 1, "cells": 4}]
+
+=== 4. 老师确认第一批整批裁拼：一次落实全部裁切与 3 块新展板 ===
+  [PASS] 确认成功：4 条裁切、3 块展板在同一事务落实 — cuts=4 boards=3
+  [PASS] 同一业务编号 CF-CLASS-01 重试只返回原结果，不重复裁切
+  [PASS] 同一确认号改内容被拒绝 — got HTTP 409/REQUEST_CONFLICT: 确认业务编号 CF-CLASS-01 已用于不同内容；同号改内容被拒绝，原成功确认不重复落实
+  [PASS] 裁切事件/缺口台账/展板格位账一致（14 取格 = 14 个新展板格） — {"cut_events": 4, "cut_taken_cells": 14, "cut_board_cells": 14}
+  [PASS] CL-SCRAP-A 取走 10 格留下缺口，余 2 个留用格仍可使用 — {"grid_cells": 24, "reuse_cells": 12, "taken_cells": 10, "available_cells": 2, "zero_thickness_reuse_cells": 0, "retest_count": 0}
+  [PASS] CL-SCRAP-Z 取走 4 个零厚度格，余 8 格仍在手
+  · 余料台账：{'source_count': 6, 'available_cell_count': 25, 'gap_cell_count': 14}
+  [PASS] 工单台余料接口能看到所有仍可裁的格位（样布余料 + 在手表板）
+
+=== 5. 发运展板一：铺满且当前厚度达标才登记；冻结当时偏差 ===
+  [PASS] B-JIA 铺满 4 格且厚度全部达标 — []
+  [PASS] B-JIA 发运登记成功，发运记录冻结合规偏差
+  [PASS] 同一发运编号重试返回原发运记录
+  [PASS] 已发运 B-JIA 的查询带冻结发运快照
+
+=== 6. 第二批：从未发运旧展板 B-JIU 上再裁一块，旋转拼出 B-XIN ===
+  · 再裁映射（B-JIU 左列 1x2 -> R90 -> B-XIN 2x1）：[{"board": [0, 0], "from_jiu": [0, 1], "thickness": 2}, {"board": [1, 0], "from_jiu": [0, 0], "thickness": 3}]
+  [PASS] 第二批方案可行：裁片只能来自 B-JIU — []
+  [PASS] B-XIN 分配到 B-JIU 左列、R90 旋转，装后厚度行 [2,3]
+  [PASS] 第二批确认成功：B-JIU 上取走左列并造出 B-XIN
+  [PASS] 再裁后 B-JIU 左列留下两个缺口，其余格仍在 — [{"x": 0, "y": 0}, {"x": 0, "y": 1}]
+  [PASS] B-XIN(1,0) 能看到原始出处 CL-SCRAP-A(3,2) 与两次裁切/旋转链路 [R0, R90] — {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-acdfd7215f", "lineage": [{"step": 1, "cut_id": "CUT-eab6d6b9ee", "source_kind": "cloth", "source_id": "CL-SCRAP-A", "cut_rect": {"x": 3, "y": 2, "w": 2, "h": 2}, "orientation": 0, "source_x": 3, "source_y": 2, "board_x": 0, "board_y": 0}, {"step": 2, "cut_id": "CUT-acdfd7215f", "source_kind": "board", "source_id": "B-JIU", "cut_rect": {"x": 0, "y": 0, "w": 1, "h": 2}, "orientation": 90, "source_x": 0, "source_y": 0, "board_x": 1, "board_y": 0}]}
+  · B-XIN 关键格追溯：('CL-SCRAP-A', 3, 2, 3, 3)（最新厚度将随复测变化）
+
+=== 7. 拼不齐的批次：返回无法配齐的逐槽原因（不产生展板/裁切） ===
+  [PASS] 高厚度要求批次返回 unfulfillable，且没有分配方案
+  [PASS] 诊断明确给出厚度不匹配的原料格与要求区间 — 原料 cloth:CL-SCRAP-A 上 60 个几何摆放中没有一个矩形全部落在当前仍在手且允许留用的格位内，例如格 (0,0) 已被取走/不在允许留用清单
+  [PASS] 无法配齐的批次没有创建任何展板 — got HTTP 404/CUT_BOARD_NOT_FOUND: 展板 B-NOPE 不存在
+
+=== 8. 方案排好后原料厚度被复测改变：确认整批失败，重新排成功 ===
+  [PASS] 漂移方案选中 CL-SCRAP-Z(2,0) 厚度 1 — {"board_x": 0, "board_y": 0, "source_x": 2, "source_y": 0, "thickness": 1, "origin_cloth_id": "CL-SCRAP-Z", "origin_x": 2, "origin_y": 0}
+  [PASS] 确认时厚度已不符合目标，整批确认失败且零落实 — got HTTP 409/CONFIRMATION_STALE: 整批确认失败：确认时存在已被取走的格或最新厚度不再达标的格；本批未落实任何裁切，源件与展板均未改变，请重新排方案
+  [PASS] 失败明细定位到 THICKNESS_DRIFT 格位与最新厚度 — THICKNESS_DRIFT
+  [PASS] 失败的确认没有创建 B-STALE — got HTTP 404/CUT_BOARD_NOT_FOUND: 展板 B-STALE 不存在
+  [PASS] 失败事务回滚：CL-SCRAP-Z 取走格数仍为第一批的 4 个
+  [PASS] 重新排方案避开复测漂移格，选中另一个厚度 1 的在手格 — {"board_x": 0, "board_y": 0, "source_x": 2, "source_y": 2, "thickness": 1, "origin_cloth_id": "CL-SCRAP-Z", "origin_x": 2, "origin_y": 2}
+  [PASS] 重新排后确认成功，B-STALE 落账
+  [PASS] CF-STALE-2 重试返回原结果
+  [PASS] CF-STALE-2 同号改内容被拒绝 — got HTTP 409/REQUEST_CONFLICT: 确认业务编号 CF-STALE-2 已用于不同内容；同号改内容被拒绝，原成功确认不重复落实
+
+=== 9. 原样布迟到复测：沿原始格位传到再裁展板；发运冻结 vs 最新偏差 ===
+  [PASS] 复测影响清单同时包含再裁展板 B-XIN 与已发运 B-JIA 的 descendent 格 — [["B-JIA", 1, 0], ["B-XIN", 1, 0]]
+  [PASS] B-XIN 经 B-JIU 再裁+R90 后，原始格 CL-SCRAP-A(3,2) 的最新厚度 3->4，该格变为超差 — {"cell": {"x": 1, "y": 0, "slot_id": "S-X", "lower": 3, "upper": 3, "thickness": 4, "thickness_at_cut": 3, "status": "over", "provenance": {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-acdfd7215f", "lineage": [{"step": 1, "cut_id": "CUT-eab6d6b9ee", "source_kind": "cloth"
+  [PASS] 当前厚度不达标时 B-XIN 发运登记失败 — got HTTP 409/SHIP_THICKNESS_NOT_OK: 展板 B-XIN 当前厚度未全部达标，不能登记发运；违规格 1 个
+  [PASS] 已发运 B-JIA：发运记录冻结当时厚度 3/合规偏差；查询同时给出迟到复测后的最新超差 — frozen=3 latest=4
+  [PASS] 更正复测后 B-XIN 关键格恢复厚度 3 并重新达标（最后接受为准）
+  [PASS] B-XIN 在厚度恢复后发运成功，冻结合规偏差
+  [PASS] B-XIN 发运编号重试返回原记录
+  [PASS] B-JIA 原始格的迟到复测未被后续更正覆盖（不同格），最新偏差仍提示超差
+
+=== 10. 并行确认争用同一片 CL-SCRAP-R(1x1)：最多一方取走 ===
+  [PASS] 两个并行确认恰好一个成功、一个被拒绝 — [["ok", "CF-RACE-B", null, "ok"], ["err", "CF-RACE-A", 409, "CONFIRMATION_STALE"]]
+  [PASS] 败方收到 409 CONFIRMATION_STALE，明细为 CELL_ALREADY_TAKEN — status=409 code=CONFIRMATION_STALE issues=['CELL_ALREADY_TAKEN']
+  [PASS] CL-SCRAP-R 唯一格只被一方取走，缺口台账严格为 1
+  [PASS] 只有胜方对应的展板被创建，败方展板不存在 — {"B-RACE-A": "HTTP404:CUT_BOARD_NOT_FOUND", "B-RACE-B": "assembled"}
+
+=== 11. 重启工单台：账、出处链、幂等重试全部保留 ===
+  [PASS] 重启后裁拼账计数不变（6 板 / 2 发运 / 7 方案 / 4 个成功确认号） — {"cut_cloths": 3, "cut_retests": 3, "cut_cell_thickness": 37, "cut_plans": 7, "cut_plans_feasible": 2, "cut_plans_unfulfillable": 1, "cut_plans_confirmed": 4, "cut_confirm_log": 4, "cut_events": 7, "cut_taken_cells": 18, "cut_boards": 6, "cut_boards_assembled": 4, "cut_boards_shipped": 2, "cut_board_cells": 18, "cut_shipments": 2}
+  [PASS] 重启后用原确认号重试成功确认仍只返回原结果
+  [PASS] 重启后 B-XIN 的最新厚度与两次裁切出处链完整可读
+  · 工单台总计数（含旧生产/粉账表与裁拼表）：{"cut_cloths": 3, "cut_retests": 3, "cut_cell_thickness": 37, "cut_plans": 7, "cut_confirm_log": 4, "cut_events": 7, "cut_taken_cells": 18, "cut_boards": 6, "cut_board_cells": 18, "cut_shipments": 2}
+
+=== 12. 不变量汇总 ===
+  [PASS] 所有展板格的原始出处都能回到已登记样布的原始格位
+  [PASS] 所有已发运展板在发运时均铺满且达标（冻结快照合规）
+  · 最终余料（样布缺口 + 在手旧展板剩余格）：{"source_count": 7, "available_cell_count": 19, "gap_cell_count": 18}

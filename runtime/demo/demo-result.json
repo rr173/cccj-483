@@ -4,9 +4,9 @@
   "failed": [],
   "runtime_dir": "/workspace/runtime/demo",
   "urls": {
-    "workorder": "http://127.0.0.1:46641",
-    "device_a": "http://127.0.0.1:55527",
-    "device_b": "http://127.0.0.1:40601"
+    "workorder": "http://127.0.0.1:51533",
+    "device_a": "http://127.0.0.1:56051",
+    "device_b": "http://127.0.0.1:41135"
   },
   "logs": {
     "workorder": "/workspace/runtime/demo/logs/workorder.log",

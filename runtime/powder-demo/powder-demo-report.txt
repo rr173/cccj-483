@@ -57,7 +57,7 @@
   [PASS] 工单台停用 RB-1
   [PASS] 工单台禁止新拨含停用批的原粉 — got HTTP 409/DISPATCH_BLOCKED_BATCH: 批号 RB-1 含已停用成分 ['RB-1']，工单台禁止新拨
   [PASS] 含停用批的混粉同样禁止新拨 — got HTTP 409/DISPATCH_BLOCKED_BATCH: 批号 RM-PR-MIX-1 含已停用成分 ['RB-1']，工单台禁止新拨
-  [PASS] 甲机收到停用通知并回确认 — [{"batch_id": "RB-1", "ok": true, "response": {"ok": true, "batch_id": "RB-1", "device_id": "DEV-A", "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-1"]}}]
+  [PASS] 甲机收到停用通知并回确认 — [{"batch_id": "RB-1", "ok": true, "response": {"ok": true, "batch_id": "RB-1", "device_id": "DEV-A", "acked_at": "2026-12-08T02:59:00+00:00", "pre_notice_press_ids": ["P-POW-1"]}}]
   [PASS] 已确认通知的甲机拦住含 RB-1 的用粉 — got HTTP 409/BATCH_DEACTIVATED_BLOCKED: 混料槽含已停用原粉批号 ['RB-1']，本机已收到通知，禁止用粉实压
   [PASS] 被拦截后粉仍在甲机槽内，等待复检/退料 — {"RB-1": 150, "RB-2": 50}
   [PASS] 乙机恢复通信后照实补报离线实压，不重复记账 — [{"press_id": "P-POW-B1", "ok": true}, {"press_id": "P-POW-B-OFFLINE", "ok": true}]
@@ -71,12 +71,12 @@
   [PASS] 受影响样布为 CL-P1 与 CL-P4 — [{"cloth_id": "CL-P1", "status": "assigned", "delivered_at": null}, {"cloth_id": "CL-P4", "status": "assigned", "delivered_at": null}]
   [PASS] 工单台已知 RB-1 剩余库存列入涉批库存 — {"lots": [{"lot_id": "RB-1", "lot_type": "raw", "available_weight": 400, "batch_share_mg": 400, "status": "deactivated"}, {"lot_id": "RM-PR-MIX-1", "lot_type": "mixed", "available_weight": 40, "batch_share_mg": 30, "status": "active"}], "total_weight_mg": 440}
   [PASS] 甲机已确认且实压报齐：不再待核
-  [PASS] 乙机离线实压补报齐并确认通知后不再待核 — {"device_id": "DEV-B", "notice_acked": true, "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-B-OFFLINE", "P-POW-B1"], "missing_press_ids": [], "pending_verification": false, "pending_reasons": []}
+  [PASS] 乙机离线实压补报齐并确认通知后不再待核 — {"device_id": "DEV-B", "notice_acked": true, "acked_at": "2026-12-08T02:59:00+00:00", "pre_notice_press_ids": ["P-POW-B-OFFLINE", "P-POW-B1"], "missing_press_ids": [], "pending_verification": false, "pending_reasons": []}
   · 构造待核场景：停用 RB-3 期间让乙机保留一条未补报的通知前实压
   [PASS] 乙机重启后混料槽余粉仍在（SQLite 持久化）
   [PASS] 停用前的 RB-3 实压先记录在设备本地
   [PASS] 甲机确认 RB-3 通知，确认载荷含通知前实压 P-POW-RB3-PRE
-  [PASS] 通知生效前实压未报齐时，甲机标明仍待核 — {"device_id": "DEV-A", "notice_acked": true, "acked_at": "2026-12-08T00:13:33+00:00", "pre_notice_press_ids": ["P-POW-1", "P-POW-RB3-PRE"], "missing_press_ids": ["P-POW-RB3-PRE"], "pending_verification": true, "pending_reasons": ["通知生效前的实压还未报齐"]}
+  [PASS] 通知生效前实压未报齐时，甲机标明仍待核 — {"device_id": "DEV-A", "notice_acked": true, "acked_at": "2026-12-08T02:59:00+00:00", "pre_notice_press_ids": ["P-POW-1", "P-POW-RB3-PRE"], "missing_press_ids": ["P-POW-RB3-PRE"], "pending_verification": true, "pending_reasons": ["通知生效前的实压还未报齐"]}
   [PASS] 补报齐后待核标记解除
   [PASS] 乙机未确认 RB-3 通知，保持待核
 
@@ -84,7 +84,7 @@
   [PASS] 关闭追踪后的旧压层不产生用粉记录
   [PASS] 封样清单显式标注来源未知的旧压层
   [PASS] CL-P1 经乙机交付，原交付记录保留
-  [PASS] 已交付的 CL-P1 仍按原压层追到 RB-1 — {"cloth_id": "CL-P1", "status": "delivered", "delivered_at": "2026-12-08T00:13:33+00:00"}
+  [PASS] 已交付的 CL-P1 仍按原压层追到 RB-1 — {"cloth_id": "CL-P1", "status": "delivered", "delivered_at": "2026-12-08T02:59:00+00:00"}
   [PASS] 未记录用粉的旧压层在追批结果中标为来源未知，交接记录保留 — [{"device_id": "DEV-A", "press_id": "P-OLD-NOUSAGE", "cloth_id": "CL-OLD", "handoff_id": "H-OLD", "source": "unknown", "reason": "未记录用粉的旧压层，来源未知；原交付/交接记录保留"}]
 
 === 9. 并发：实压与停用通知/加料/退料并发，结果符合某个完整先后顺序 ===

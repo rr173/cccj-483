@@ -1,4 +1,4 @@
-FlockLab device listening on http://127.0.0.1:33167 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
+FlockLab device listening on http://127.0.0.1:37989 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
 [device] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/batches/claim HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/powder/orders/receive HTTP/1.1" 200 -
@@ -12,7 +12,7 @@ FlockLab device listening on http://127.0.0.1:33167 db=/workspace/runtime/powder
 [device] 127.0.0.1 "POST /api/powder/usage/sync HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/powder/sync-notices HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/presses HTTP/1.1" 409 -
-FlockLab device listening on http://127.0.0.1:33167 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
+FlockLab device listening on http://127.0.0.1:37989 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
 [device] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [device] 127.0.0.1 "GET /api/powder/tank HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/handoffs/receive HTTP/1.1" 200 -
@@ -30,6 +30,6 @@ FlockLab device listening on http://127.0.0.1:33167 db=/workspace/runtime/powder
 [device] 127.0.0.1 "GET /api/powder/tank HTTP/1.1" 200 -
 [device] 127.0.0.1 "GET /api/powder/notices HTTP/1.1" 200 -
 [device] 127.0.0.1 "GET /api/records HTTP/1.1" 200 -
-FlockLab device listening on http://127.0.0.1:33167 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
+FlockLab device listening on http://127.0.0.1:37989 db=/workspace/runtime/powder-demo/device_b.db device=DEV-B
 [device] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [device] 127.0.0.1 "GET /api/powder/tank HTTP/1.1" 200 -

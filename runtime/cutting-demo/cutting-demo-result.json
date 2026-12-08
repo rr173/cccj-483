@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "check_count": 61,
+  "failed": [],
+  "runtime_dir": "/workspace/runtime/cutting-demo",
+  "workorder_url": "http://127.0.0.1:40687",
+  "report": "/workspace/runtime/cutting-demo/cutting-demo-report.txt"
+}

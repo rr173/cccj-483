@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 runtime/manual/
 runtime/demo/logs/
+runtime/powder-demo/logs/
+runtime/cutting-demo/logs/

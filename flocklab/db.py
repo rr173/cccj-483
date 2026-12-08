@@ -236,6 +236,135 @@ CREATE TABLE IF NOT EXISTS powder_request_log (
     created_at TEXT NOT NULL,
     PRIMARY KEY (scope, request_id)
 );
+
+-- 裁拼服务：报废样布登记（设备封样清单 + 允许留用格位）、复测、裁拼方案与确认、
+-- 新展板格位出处链、裁切缺口台账、发运冻结。全部为追加式历史 + 派生在手状态。
+CREATE TABLE IF NOT EXISTS cut_cloths (
+    cloth_id TEXT PRIMARY KEY,              -- 最初的样布编号（复测仍按它登记）
+    manifest_json TEXT NOT NULL,            -- 对应的设备封样清单 flocklab-manifest/1
+    manifest_hash TEXT,
+    device_id TEXT,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    reuse_cells_json TEXT NOT NULL,         -- 老师允许留用的格位 [{x,y}]，可含厚度 0
+    note TEXT,
+    registered_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cut_retests (
+    retest_id TEXT PRIMARY KEY,
+    cloth_id TEXT NOT NULL,
+    items_json TEXT NOT NULL,               -- [{x,y,thickness}] 新的绝对实测厚度
+    content_hash TEXT NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cut_cell_thickness (
+    cloth_id TEXT NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    thickness INTEGER NOT NULL,
+    source TEXT NOT NULL,                   -- manifest / retest:<retest_id>
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (cloth_id, x, y)
+);
+
+CREATE TABLE IF NOT EXISTS cut_plans (
+    plan_id TEXT PRIMARY KEY,
+    batch_id TEXT,
+    request_json TEXT NOT NULL,              -- 老师提交的展板规格与可选原料
+    request_hash TEXT NOT NULL,
+    status TEXT NOT NULL,                   -- feasible / unfulfillable / confirmed
+    solution_json TEXT,                      -- 一套可用分配（feasible 时）
+    diagnostics_json TEXT,                  -- 无法配齐时的逐槽原因
+    created_at TEXT NOT NULL,
+    confirmed_at TEXT,
+    confirm_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cut_confirm_log (
+    confirm_id TEXT PRIMARY KEY,            -- 整批确认的业务编号（幂等键）
+    plan_id TEXT NOT NULL,
+    content_hash TEXT NOT NULL,             -- 同号改内容 -> 409 REQUEST_CONFLICT
+    response_json TEXT NOT NULL,            -- 首次成功响应，重试原样返回
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cut_events (
+    cut_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    confirm_id TEXT NOT NULL,
+    batch_id TEXT,
+    board_id TEXT NOT NULL,                 -- 本次裁切拼出的展板
+    slot_id TEXT NOT NULL,
+    source_kind TEXT NOT NULL,              -- cloth=登记样布 / board=未发运旧展板
+    source_id TEXT NOT NULL,
+    orientation INTEGER NOT NULL,
+    cut_rect_json TEXT NOT NULL,            -- 来源上的裁切范围 {x,y,w,h}
+    taken_cells_json TEXT NOT NULL,         -- 本次取走的源格（含原始出处与厚度）
+    created_at TEXT NOT NULL
+);
+
+-- 源件上已被取走的格：源件留下缺口，其余格仍可使用；并发确认靠写事务 + 主键串行。
+CREATE TABLE IF NOT EXISTS cut_taken_cells (
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    cut_id TEXT NOT NULL,
+    plan_id TEXT NOT NULL,
+    taken_at TEXT NOT NULL,
+    PRIMARY KEY (source_kind, source_id, x, y)
+);
+
+CREATE TABLE IF NOT EXISTS cut_boards (
+    board_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    confirm_id TEXT NOT NULL,
+    batch_id TEXT,
+    name TEXT,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    cells_spec_json TEXT NOT NULL,          -- 图案每格厚度区间 [{x,y,min,max}]
+    slots_json TEXT NOT NULL,               -- 铺满板面的互不重叠槽位矩形
+    status TEXT NOT NULL,                   -- assembled=在手 / shipped=已发运退出原料
+    created_at TEXT NOT NULL,
+    shipped_at TEXT,
+    shipment_json TEXT                       -- 发运时冻结的厚度与偏差快照
+);
+
+-- 展板每个现有格一行；x,y 是本展板统一坐标，origin_* 指向最初样布的原始格位，
+-- lineage_json 记录每次再裁切/旋转链路，因此复测可沿原始出处传到任意再裁展板。
+CREATE TABLE IF NOT EXISTS cut_board_cells (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    board_id TEXT NOT NULL,
+    slot_id TEXT NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    thickness_at_cut INTEGER NOT NULL,
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    source_x INTEGER NOT NULL,
+    source_y INTEGER NOT NULL,
+    origin_cloth_id TEXT NOT NULL,
+    origin_x INTEGER NOT NULL,
+    origin_y INTEGER NOT NULL,
+    orientation INTEGER NOT NULL,
+    cut_id TEXT NOT NULL,
+    lineage_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(board_id, x, y)
+);
+
+CREATE TABLE IF NOT EXISTS cut_shipments (
+    ship_id TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL UNIQUE,
+    content_hash TEXT NOT NULL,
+    frozen_cells_json TEXT NOT NULL,        -- 发运当时每格厚度/区间/出处
+    deviation_json TEXT NOT NULL,           -- 发运当时固定的偏差
+    created_at TEXT NOT NULL
+);
 """
 
 SCHEMA_DEVICE = """

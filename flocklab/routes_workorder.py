@@ -8,6 +8,7 @@ from typing import Any
 from .coords import analyze_feasibility, manifest_hash, target_map
 from .db import audit, connect
 from .quality import actual_map_from_cells, build_deviation, snapshot_actual_rows
+from .routes_cutting import route_cutting_workorder
 from .routes_powder_workorder import route_powder_workorder
 from .timeutil import now_iso, short_id
 from .web import ApiError
@@ -78,13 +79,20 @@ def route_workorder(h: Any, method: str, path: str, query: dict[str, list[str]],
                               "handoff_receipts", "qc_corrections", "waste_reports", "deliveries",
                               "powder_lots", "powder_orders", "powder_order_lines",
                               "powder_returns", "powder_deactivations", "powder_device_acks",
-                              "powder_usage_reports")
+                              "powder_usage_reports",
+                              "cut_cloths", "cut_retests", "cut_cell_thickness", "cut_plans",
+                              "cut_confirm_log", "cut_events", "cut_taken_cells",
+                              "cut_boards", "cut_board_cells", "cut_shipments")
             }
         return {"role": "workorder", "db": str(db_path), "counts": counts, "time": now}
 
     powder_result = route_powder_workorder(h, method, path, query, body)
     if powder_result is not None:
         return powder_result
+
+    cutting_result = route_cutting_workorder(h, method, path, query, body)
+    if cutting_result is not None:
+        return cutting_result
 
     if path == "/api/devices/register" and method == "POST":
         required = ["device_id", "name", "base_url", "template", "layer_thickness", "orientations"]
