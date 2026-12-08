@@ -4,8 +4,8 @@
   "failed": [],
   "runtime_dir": "/workspace/runtime/powder-demo",
   "urls": {
-    "workorder": "http://127.0.0.1:37375",
-    "device_a": "http://127.0.0.1:46305",
-    "device_b": "http://127.0.0.1:37989"
+    "workorder": "http://127.0.0.1:56393",
+    "device_a": "http://127.0.0.1:51569",
+    "device_b": "http://127.0.0.1:38351"
   }
 }

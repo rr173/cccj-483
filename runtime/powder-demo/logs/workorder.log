@@ -1,4 +1,4 @@
-FlockLab workorder listening on http://127.0.0.1:37375 db=/workspace/runtime/powder-demo/workorder.db device=-
+FlockLab workorder listening on http://127.0.0.1:56393 db=/workspace/runtime/powder-demo/workorder.db device=-
 [workorder] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/devices/register HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/devices/register HTTP/1.1" 200 -
@@ -41,7 +41,7 @@ FlockLab workorder listening on http://127.0.0.1:37375 db=/workspace/runtime/pow
 [workorder] 127.0.0.1 "POST /api/powder/dispatch HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "GET /api/powder/orders/PO-B2 HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/orders/PO-B2/receive HTTP/1.1" 200 -
-FlockLab workorder listening on http://127.0.0.1:37375 db=/workspace/runtime/powder-demo/workorder.db device=-
+FlockLab workorder listening on http://127.0.0.1:56393 db=/workspace/runtime/powder-demo/workorder.db device=-
 [workorder] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/deactivations HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/dispatch HTTP/1.1" 409 -
@@ -76,7 +76,7 @@ FlockLab workorder listening on http://127.0.0.1:37375 db=/workspace/runtime/pow
 [workorder] 127.0.0.1 "GET /api/powder/deactivations HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/deactivations/RB-3/acks HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/deactivations/RB-2/acks HTTP/1.1" 200 -
-FlockLab workorder listening on http://127.0.0.1:37375 db=/workspace/runtime/powder-demo/workorder.db device=-
+FlockLab workorder listening on http://127.0.0.1:56393 db=/workspace/runtime/powder-demo/workorder.db device=-
 [workorder] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "POST /api/powder/dispatch HTTP/1.1" 200 -
 [workorder] 127.0.0.1 "GET /api/powder/orders/PO-A1 HTTP/1.1" 200 -

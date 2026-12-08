@@ -1,0 +1,97 @@
+
+=== 0. 启动 FlockLab 工单台（压框预约服务 /api/frame 随工单台提供） ===
+  [PASS] 工单台健康检查 role=workorder — {"ok": true, "role": "workorder", "device_id": null, "db": "/workspace/runtime/frame-demo/workorder.db", "time": "2026-12-08T05:22:38+00:00"}
+  · 工单台地址 http://127.0.0.1:37357，数据库 /workspace/runtime/frame-demo/workorder.db
+
+=== 1. 用现有设备编号登记两个工位，并开班（两工位 / 两副框 / 双向时长） ===
+  [PASS] 现有设备 DEV-A 已在工单台登记为工位编号
+  [PASS] 现有设备 DEV-B 已在工单台登记为工位编号
+  [PASS] 开班成功：班次上限 120 分钟，2 工位，F1 初始在 DEV-A、F2 在 DEV-B — {"F1": "DEV-A", "F2": "DEV-B"}
+  [PASS] 同号开班重放返回原结果（idempotent=true）
+  [PASS] 同号开班改内容（shift_end 120→90）被拒绝 — got HTTP 409/REQUEST_CONFLICT: 业务编号 SHIFT-FRAME-CLASS-20261208（shift）已用于不同内容；同号改内容被拒绝，原结果保持不变
+  [PASS] 查询给出 F1 实际位置：在 DEV-A（F2 在 DEV-B）
+
+=== 2. 两节课都指定 F1：第一节在 DEV-A，第二节只能在 DEV-B —— 必须换工位 ===
+  [PASS] BK-F1-A（甲机/F1，[0,60) 内连续 10 分钟）接受并发布 FP-0001
+  [PASS] BK-F1-B（乙机/F1，[0,90) 内连续 15 分钟）与已接受预约联合排齐并发布完整安排 FP-0002
+  [PASS] 第一节 BK-F1-A 排在 [0,10)，工位 DEV-A / 框 F1
+  [PASS] F1 换工位搬运 A->B 排在 [10,20)，时长取开班登记的 10 分钟，紧接第一节结束
+  [PASS] 第二节 BK-F1-B 排在搬运结束后的 [20,35)，同一副 F1 此时在 DEV-B
+  [PASS] BK-F1-A 同号同内容重放返回首次安排（同一 plan_id）
+  [PASS] BK-F1-A 同号改内容（10→12 分钟）返回 409 REQUEST_CONFLICT — got HTTP 409/REQUEST_CONFLICT: 业务编号 BK-F1-A（booking）已用于不同内容；同号改内容被拒绝，原结果保持不变
+
+=== 3. 现场按排程领框开工：开始分钟必须与所排一致，报告号幂等 ===
+  [PASS] 在非所排分钟 1 开始 OP-0002-01（所排 0）被拒绝 — got HTTP 409/START_MINUTE_MISMATCH: 开始须在所排的开始分钟 0 办理；报告的实际开始分钟为 1
+  [PASS] 第一节 OP-0002-01 在所排第 0 分钟准时开始，资源占用生效
+  [PASS] 开始报告以原业务编号 R-CA-START 重送返回原结果
+  [PASS] 同号开始报告改实际分钟被拒绝 — got HTTP 409/REQUEST_CONFLICT: 业务编号 R-CA-START（fb-report）已用于不同内容；同号改内容被拒绝，原结果保持不变
+  [PASS] 第一节第 10 分钟准点完工，BK-F1-A 置为 finished
+
+=== 4. 核心叙事：F1 搬运晚到，后续第二节如何转为待重排并在晚到后继续 ===
+  [PASS] 第一节完工后的重排发布了新搬运指令 OP-0003-01 [10,20)（未开始安排可挪动，指令号更新）
+  [PASS] 搬运 OP-0003-01 第 10 分钟准时开始（登记时长 10 分钟，A->B）
+  [PASS] 第 15 分钟报完工（实际 5 分钟 < 登记 10 分钟）被拒绝，框位置不改变 — got HTTP 409/MOVE_DURATION_TOO_SHORT: 搬运 OP-0003-01 实际时长 5 分钟少于登记时长 10 分钟；不能登记完工，框位置不变
+  [PASS] 搬运未办完：查询显示 F1 在途 A->B，实际位置仍记在 DEV-A（办完才换位）
+  [PASS] 业务分钟推进到 22（超过搬运预计结束 20）：当前整组已无完整方案，不发布新安排
+  [PASS] 所有尚未开始的预约（BK-F1-B 的第二节）转为待重排 — ["BK-F1-B"]
+  [PASS] 到预计结束仍未完工：重排规则把该框视为占用至班末 120
+  [PASS] 查询给出待重排预约及其原因诊断
+  [PASS] 老师按原窗口主动重排：搬运仍未完工且占用至班末，依然排不齐
+  [PASS] 重排请求号 RP-LATE-1 重放返回原结果
+  [PASS] 迟到完工照实登记：实际 [10,26) 共 16 分钟 ≥ 登记 10，比预计晚 6 分钟
+  [PASS] 完工事务内才把 F1 位置改为目的工位 DEV-B（实际 16 分钟 ≥ 登记 10）
+  [PASS] 晚到完工触发从当前分钟 26 起的完整重排：BK-F1-B 恢复接受，无待重排
+  [PASS] 后续第二节改排到原窗口内的 [26,41)（原排 [20,35)），新指令 OP-0004-01 引用当前安排
+  [PASS] 查询确认 F1 实际位置：已在 DEV-B
+  [PASS] 重排后的第二节在第 26 分钟准时开始（框已在乙机、资源空闲）
+  [PASS] 第二节第 41 分钟完工：同一副 F1 换工位后的后续预约继续办理完毕
+  · 晚到叙事时间线：原排搬运 [10,20) → 逾期判定占用至 120、预约待重排 → 26 分钟迟到完工换位 → 新课 [26,41) 顺利办完
+
+=== 5. 工位停用时段：上课避让，搬运不受阻；变更停用撤下未开始指令 ===
+  [PASS] 登记 DEV-A 停用 [50,70)
+  [PASS] BK-DT-A（甲机/F1，20 分钟）联合排齐并接受
+  [PASS] 停用 [50,70) 下甲机 20 分钟课只能排在停用结束后 [70,90)
+  [PASS] F1 从 DEV-B 搬回 DEV-A（登记 B->A=12）排在 [58,70)，其区间与停用 [50,70) 重叠但搬运只占框、停用期间仍可取送
+  [PASS] 停用时段变更为 [60,80)（change_id=CHG-DT-1）并触发完整重排
+  [PASS] 新停用 [60,80) 下上课改排 [80,100)
+  [PASS] 搬运相应改排 [68,80)（12 分钟），仍在停用结束时刻抵达甲机
+  [PASS] 变更停用后，旧的未开始上课/搬运指令均已撤下（withdrawn）
+
+=== 6. 排不齐的新请求被拒绝；取消未开工预约；并发预约争用恰好一方成功 ===
+  [PASS] BK-TIGHT（[70,110) 内 30 分钟且只许甲机/F1）与 BK-DT-A 无法一起兑现，被拒绝 — got HTTP 409/BOOKING_NOT_FULFILLABLE: 新预约 BK-TIGHT 与所有已接受预约无法一起兑现；本次请求未被接受，已有安排不变
+  [PASS] 被拒请求不留预约记录（事务回滚）
+  [PASS] 拒绝新请求不改变已发布的完整安排（当前 plan_id 不变） — FP-0008 == FP-0008
+  [PASS] BK-CANCEL（甲机/F2）提交成功，F2 从乙机搬甲机的指令已入安排
+  [PASS] 取消未开工的 BK-CANCEL 成功
+  [PASS] 取消后该预约未开始的上课指令撤下
+  [PASS] 取消号 CANCEL-BK4 重放返回原取消结果
+  [PASS] 同一取消号改内容被拒绝 — got HTTP 409/REQUEST_CONFLICT: 业务编号 CANCEL-BK4（cancel）已用于不同内容；同号改内容被拒绝，原结果保持不变
+  [PASS] 已完工预约不能取消 — got HTTP 409/BOOKING_FINISHED: 预约 BK-F1-A 的上课已完工，不能取消
+  [PASS] 两个并发预约争用同一「乙机+F2」（各需 40 分钟、窗口仅 49 个起点）：BEGIN IMMEDIATE 串行化后恰好一方接受、一方 409 — [["BK-RACE-1", 200], ["BK-RACE-2", 409]]
+  [PASS] 并发败方收到 409 BOOKING_NOT_FULFILLABLE 及诊断
+  [PASS] 只有胜方预约落账（败方事务回滚）；当前共 5 项预约记录 — {"BK-F1-A": "finished", "BK-F1-B": "finished", "BK-CANCEL": "cancelled", "BK-DT-A": "accepted", "BK-RACE-1": "accepted"}
+
+=== 7. 重启工单台进程：账、业务分钟、幂等记录全部保留，原编号重送返回原结果 ===
+  [PASS] 重启后工单台健康
+  [PASS] 重启后业务分钟=41、5 项预约（2 完工 / 1 取消 / 2 在排）、指令与幂等日志计数保留 — {"fb_shift": 1, "fb_frames": 2, "fb_bookings": 5, "fb_bookings_accepted": 2, "fb_bookings_pending": 0, "fb_bookings_cancelled": 1, "fb_bookings_finished": 2, "fb_plans": 11, "fb_ops": 20, "fb_ops_scheduled": 3, "fb_ops_started": 0, "fb_ops_completed": 3, "fb_ops_withdrawn": 13, "fb_ops_invalid": 1, "fb_downtime_active": 1, "fb_request_log": 16, "fb_events": 25}
+  [PASS] 重启后用原搬运完工业务编号 R-MV-LATE-END 重送：返回原结果，不重复换位/记账
+  [PASS] 重启后预约编号 BK-F1-A 重放仍返回首次接受响应
+  [PASS] 胜方 BK-RACE-1 的上课指令在重启后的当前安排中仍可执行 [41,81)（F2 在 DEV-B）
+
+=== 8. 并发报告同一指令开始：一致结果（恰好一方登记成功） ===
+  [PASS] 两个并发开始报告同一条指令：恰一方 200，另一方 409 OP_ALREADY_STARTED — [["R-RACE-S-1", 200, "started"], ["R-RACE-S-2", 409, "OP_ALREADY_STARTED"]]
+
+=== 9. 按当前有效安排办完剩余指令；晚到后的后续计划从当前分钟继续 ===
+  [PASS] BK-DT-A 的 B->A 搬运 OP-0011-02 按登记 12 分钟准时办完，F1 落到 DEV-A
+  [PASS] 搬运完工后当前安排中 BK-DT-A 上课仍为 [80,100)（新指令号）
+  [PASS] 并发胜出的 BK-RACE-1 上课 [41,81) 办完（F2 一直在 DEV-B）
+  [PASS] BK-DT-A 甲机课 [80,100) 办完
+
+=== 10. 终态与全局不变量 ===
+  [PASS] 五项预约终态正确：4 项上课完工、1 项取消 — {"BK-F1-A": "finished", "BK-F1-B": "finished", "BK-CANCEL": "cancelled", "BK-DT-A": "finished", "BK-RACE-1": "finished"}
+  [PASS] 无待重排预约，当前无可执行（未开始/进行中）指令
+  [PASS] 框的实际位置正确：F1 留在最后上课的 DEV-A，F2 留在 DEV-B；无在途框 — {"F1": {"state": "at_station", "station": "DEV-A", "note": "框在该工位存放；同一工位可存放多副框，停用期间仍可取送"}, "F2": {"state": "at_station", "station": "DEV-B", "note": "框在该工位存放；同一工位可存放多副框，停用期间仍可取送"}}
+  [PASS] 所有已完工搬运的实际时长均 ≥ 登记时长，所有完工上课都有实际起止 — []
+  [PASS] 每次接受/取消/停用/进度重排都发布了完整安排版本（plan 历史保留） — plans=14
+  · 最终服务计数：{"fb_shift": 1, "fb_frames": 2, "fb_bookings": 5, "fb_bookings_accepted": 0, "fb_bookings_pending": 0, "fb_bookings_cancelled": 1, "fb_bookings_finished": 4, "fb_plans": 14, "fb_ops": 21, "fb_ops_scheduled": 0, "fb_ops_started": 0, "fb_ops_completed": 6, "fb_ops_withdrawn": 14, "fb_ops_invalid": 1, "fb_downtime_active": 1, "fb_request_log": 22, "fb_events": 34}
+  · 示例叙事完成：同一副 F1 两次换工位（A→B 晚到后从 26 分钟续排 B 机课，之后 B→A 避让停用完成甲机课）；所有并发、幂等、重启与终态断言通过

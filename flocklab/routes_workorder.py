@@ -9,6 +9,7 @@ from .coords import analyze_feasibility, manifest_hash, target_map
 from .db import audit, connect
 from .quality import actual_map_from_cells, build_deviation, snapshot_actual_rows
 from .routes_cutting import route_cutting_workorder
+from .routes_frame import route_frame_workorder
 from .routes_powder_workorder import route_powder_workorder
 from .timeutil import now_iso, short_id
 from .web import ApiError
@@ -82,7 +83,10 @@ def route_workorder(h: Any, method: str, path: str, query: dict[str, list[str]],
                               "powder_usage_reports",
                               "cut_cloths", "cut_retests", "cut_cell_thickness", "cut_plans",
                               "cut_confirm_log", "cut_events", "cut_taken_cells",
-                              "cut_boards", "cut_board_cells", "cut_shipments")
+                              "cut_boards", "cut_board_cells", "cut_shipments",
+                              "fb_shift", "fb_frames", "fb_downtime",
+                              "fb_downtime_changes", "fb_bookings", "fb_plans",
+                              "fb_ops", "fb_request_log", "fb_events")
             }
         return {"role": "workorder", "db": str(db_path), "counts": counts, "time": now}
 
@@ -93,6 +97,10 @@ def route_workorder(h: Any, method: str, path: str, query: dict[str, list[str]],
     cutting_result = route_cutting_workorder(h, method, path, query, body)
     if cutting_result is not None:
         return cutting_result
+
+    frame_result = route_frame_workorder(h, method, path, query, body)
+    if frame_result is not None:
+        return frame_result
 
     if path == "/api/devices/register" and method == "POST":
         required = ["device_id", "name", "base_url", "template", "layer_thickness", "orientations"]

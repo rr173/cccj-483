@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "check_count": 71,
+  "failed": [],
+  "runtime_dir": "/workspace/runtime/frame-demo",
+  "workorder_url": "http://127.0.0.1:37357",
+  "report": "/workspace/runtime/frame-demo/frame-demo-report.txt"
+}

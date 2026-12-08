@@ -365,6 +365,122 @@ CREATE TABLE IF NOT EXISTS cut_shipments (
     deviation_json TEXT NOT NULL,           -- 发运当时固定的偏差
     created_at TEXT NOT NULL
 );
+
+-- ------------------------------------------------------------------ --
+-- Frame booking (压框预约/搬框排程) service: one shift, two stations,
+-- at most three movable press frames, at most six reservations.
+-- ------------------------------------------------------------------ --
+CREATE TABLE IF NOT EXISTS fb_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_shift (
+    shift_id TEXT PRIMARY KEY,
+    shift_end INTEGER NOT NULL,
+    stations_json TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    opened_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_frames (
+    frame_id TEXT PRIMARY KEY,
+    initial_station TEXT NOT NULL,
+    current_station TEXT NOT NULL,
+    move_minutes_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_downtime (
+    downtime_id TEXT PRIMARY KEY,
+    station_id TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_downtime_changes (
+    change_id TEXT PRIMARY KEY,
+    downtime_id TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,
+    response_json TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_bookings (
+    booking_id TEXT PRIMARY KEY,
+    request_json TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    window_end INTEGER NOT NULL,
+    minutes INTEGER NOT NULL,
+    options_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    diagnostics_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    cancelled_at TEXT,
+    cancel_reason TEXT
+);
+
+CREATE TABLE IF NOT EXISTS fb_plans (
+    plan_id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE,
+    reason TEXT NOT NULL,
+    clock_at_publish INTEGER NOT NULL,
+    arrangement_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fb_ops (
+    op_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    seq_in_plan INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    booking_id TEXT,
+    frame_id TEXT NOT NULL,
+    station_id TEXT,
+    from_station TEXT,
+    to_station TEXT,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    duration INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    invalid_reason TEXT,
+    actual_start INTEGER,
+    actual_end INTEGER,
+    report_start_id TEXT,
+    report_end_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fb_ops_plan ON fb_ops(plan_id);
+CREATE INDEX IF NOT EXISTS idx_fb_ops_booking ON fb_ops(booking_id);
+CREATE INDEX IF NOT EXISTS idx_fb_ops_frame_status ON fb_ops(frame_id, status);
+
+CREATE TABLE IF NOT EXISTS fb_request_log (
+    scope TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (scope, request_id)
+);
+
+CREATE TABLE IF NOT EXISTS fb_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at_minute INTEGER,
+    kind TEXT NOT NULL,
+    ref TEXT,
+    detail_json TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 SCHEMA_DEVICE = """

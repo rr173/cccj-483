@@ -1,7 +1,7 @@
 
 === 0. 启动工单台（裁拼服务全部在工单台处理，无需设备进程） ===
-  [PASS] 工单台健康检查返回 role=workorder — {"ok": true, "role": "workorder", "device_id": null, "db": "/workspace/runtime/cutting-demo/workorder.db", "time": "2026-12-08T03:07:27+00:00"}
-  · 工单台地址 http://127.0.0.1:40687，数据库 /workspace/runtime/cutting-demo/workorder.db
+  [PASS] 工单台健康检查返回 role=workorder — {"ok": true, "role": "workorder", "device_id": null, "db": "/workspace/runtime/cutting-demo/workorder.db", "time": "2026-12-08T05:14:00+00:00"}
+  · 工单台地址 http://127.0.0.1:46451，数据库 /workspace/runtime/cutting-demo/workorder.db
 
 === 1. 已交付样布不可登记；登记校验先于落账 ===
   · 旧生产流程中 CL-LEGACY-DEL 已交付（POST /api/deliveries）
@@ -56,7 +56,7 @@
   [PASS] B-XIN 分配到 B-JIU 左列、R90 旋转，装后厚度行 [2,3]
   [PASS] 第二批确认成功：B-JIU 上取走左列并造出 B-XIN
   [PASS] 再裁后 B-JIU 左列留下两个缺口，其余格仍在 — [{"x": 0, "y": 0}, {"x": 0, "y": 1}]
-  [PASS] B-XIN(1,0) 能看到原始出处 CL-SCRAP-A(3,2) 与两次裁切/旋转链路 [R0, R90] — {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-acdfd7215f", "lineage": [{"step": 1, "cut_id": "CUT-eab6d6b9ee", "source_kind": "cloth", "source_id": "CL-SCRAP-A", "cut_rect": {"x": 3, "y": 2, "w": 2, "h": 2}, "orientation": 0, "source_x": 3, "source_y": 2, "board_x": 0, "board_y": 0}, {"step": 2, "cut_id": "CUT-acdfd7215f", "source_kind": "board", "source_id": "B-JIU", "cut_rect": {"x": 0, "y": 0, "w": 1, "h": 2}, "orientation": 90, "source_x": 0, "source_y": 0, "board_x": 1, "board_y": 0}]}
+  [PASS] B-XIN(1,0) 能看到原始出处 CL-SCRAP-A(3,2) 与两次裁切/旋转链路 [R0, R90] — {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-3ad04c19aa", "lineage": [{"step": 1, "cut_id": "CUT-294b6a62b8", "source_kind": "cloth", "source_id": "CL-SCRAP-A", "cut_rect": {"x": 3, "y": 2, "w": 2, "h": 2}, "orientation": 0, "source_x": 3, "source_y": 2, "board_x": 0, "board_y": 0}, {"step": 2, "cut_id": "CUT-3ad04c19aa", "source_kind": "board", "source_id": "B-JIU", "cut_rect": {"x": 0, "y": 0, "w": 1, "h": 2}, "orientation": 90, "source_x": 0, "source_y": 0, "board_x": 1, "board_y": 0}]}
   · B-XIN 关键格追溯：('CL-SCRAP-A', 3, 2, 3, 3)（最新厚度将随复测变化）
 
 === 7. 拼不齐的批次：返回无法配齐的逐槽原因（不产生展板/裁切） ===
@@ -77,7 +77,7 @@
 
 === 9. 原样布迟到复测：沿原始格位传到再裁展板；发运冻结 vs 最新偏差 ===
   [PASS] 复测影响清单同时包含再裁展板 B-XIN 与已发运 B-JIA 的 descendent 格 — [["B-JIA", 1, 0], ["B-XIN", 1, 0]]
-  [PASS] B-XIN 经 B-JIU 再裁+R90 后，原始格 CL-SCRAP-A(3,2) 的最新厚度 3->4，该格变为超差 — {"cell": {"x": 1, "y": 0, "slot_id": "S-X", "lower": 3, "upper": 3, "thickness": 4, "thickness_at_cut": 3, "status": "over", "provenance": {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-acdfd7215f", "lineage": [{"step": 1, "cut_id": "CUT-eab6d6b9ee", "source_kind": "cloth"
+  [PASS] B-XIN 经 B-JIU 再裁+R90 后，原始格 CL-SCRAP-A(3,2) 的最新厚度 3->4，该格变为超差 — {"cell": {"x": 1, "y": 0, "slot_id": "S-X", "lower": 3, "upper": 3, "thickness": 4, "thickness_at_cut": 3, "status": "over", "provenance": {"origin_cloth_id": "CL-SCRAP-A", "origin_x": 3, "origin_y": 2, "source_kind": "board", "source_id": "B-JIU", "source_x": 0, "source_y": 0, "orientation": 90, "cut_id": "CUT-3ad04c19aa", "lineage": [{"step": 1, "cut_id": "CUT-294b6a62b8", "source_kind": "cloth"
   [PASS] 当前厚度不达标时 B-XIN 发运登记失败 — got HTTP 409/SHIP_THICKNESS_NOT_OK: 展板 B-XIN 当前厚度未全部达标，不能登记发运；违规格 1 个
   [PASS] 已发运 B-JIA：发运记录冻结当时厚度 3/合规偏差；查询同时给出迟到复测后的最新超差 — frozen=3 latest=4
   [PASS] 更正复测后 B-XIN 关键格恢复厚度 3 并重新达标（最后接受为准）

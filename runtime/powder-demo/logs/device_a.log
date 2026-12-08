@@ -1,4 +1,4 @@
-FlockLab device listening on http://127.0.0.1:46305 db=/workspace/runtime/powder-demo/device_a.db device=DEV-A
+FlockLab device listening on http://127.0.0.1:51569 db=/workspace/runtime/powder-demo/device_a.db device=DEV-A
 [device] 127.0.0.1 "GET /health HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/batches/claim HTTP/1.1" 200 -
 [device] 127.0.0.1 "GET /api/powder/inventory HTTP/1.1" 200 -
@@ -40,5 +40,5 @@ FlockLab device listening on http://127.0.0.1:46305 db=/workspace/runtime/powder
 [device] 127.0.0.1 "POST /api/powder/tracking HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/cloths/CL-OLD/seal HTTP/1.1" 200 -
 [device] 127.0.0.1 "POST /api/cloths/CL-P1/seal HTTP/1.1" 200 -
-FlockLab device listening on http://127.0.0.1:46305 db=/workspace/runtime/powder-demo/device_a.db device=DEV-A
+FlockLab device listening on http://127.0.0.1:51569 db=/workspace/runtime/powder-demo/device_a.db device=DEV-A
 [device] 127.0.0.1 "GET /health HTTP/1.1" 200 -

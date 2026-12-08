@@ -1,6 +1,6 @@
 # FlockLab：植绒色阶补做、跨机交接、领退料追批与报废样布裁拼展板
 
-一个仅使用 Python 标准库、SQLite 和 HTTP 的可运行原型。它把**工单台、加工设备甲、加工设备乙**实现为三个可以独立启动/停止的进程，每个进程使用自己的 SQLite 数据库；不连接任何实体设备。工单台另含一套**裁拼服务**：把收回的报废样布（及未发运旧展板）的完好矩形裁片分配、旋转、拼成本批展板，并处理复测溯源、确认幂等、并发争用与发运冻结。
+一个仅使用 Python 标准库、SQLite 和 HTTP 的可运行原型。它把**工单台、加工设备甲、加工设备乙**实现为三个可以独立启动/停止的进程，每个进程使用自己的 SQLite 数据库；不连接任何实体设备。工单台另含两套独立账服务：一套**裁拼服务**：把收回的报废样布（及未发运旧展板）的完好矩形裁片分配、旋转、拼成本批展板，并处理复测溯源、确认幂等、并发争用与发运冻结；一套**压框预约服务**（第 9 节）：为两个植绒工位与至多三副可搬动压框排一个最长 120 分钟的班次，联合求解老师预约、自动插入换工位搬运，模拟现场领框/搬运/开工登记、停用避让、搬运晚到重排、待重排、幂等与重启续办。
 
 ## 1. 一键运行完整例子
 
@@ -9,10 +9,12 @@ cd /workspace
 python3 run_example.py          # 色阶补做/跨机交接（62 项断言）
 python3 run_powder_example.py   # 领退料/混料槽/停用追批（81 项断言）
 python3 run_cutting_example.py  # 报废样布裁拼展板/复测溯源/并发确认（61 项断言）
+python3 run_frame_example.py    # 压框预约/换工位搬运/搬运晚到续排/并发幂等重启（71 项断言）
 # 或
 ./scripts/run_demo.sh
 ./scripts/run_powder_demo.sh
 ./scripts/run_cutting_demo.sh
+./scripts/run_frame_demo.sh
 ```
 
 脚本会：
@@ -37,11 +39,22 @@ python3 run_cutting_example.py  # 报废样布裁拼展板/复测溯源/并发�
 7. 迟到复测按最初样布编号+原始格位传到经过再裁/旋转的展板；发运冻结当时偏差，查询同时给出最新偏差；更正复测以最后接受为准；
 8. 重启工单台后账、链与幂等重试全部保留；共 61 项断言。
 
+压框例子 `run_frame_example.py` 同样只启动**一个工单台进程**（压框预约全部在工单台完成，搬框/用机只做现场登记模拟，设备端实压仍走既有流程），在 `runtime/frame-demo/` 下复现：
+
+1. 用现有设备编号 `DEV-A/DEV-B` 登记两个工位并开班：120 分钟班次、两工位、两副可搬动压框（每副框初始工位与两个方向的搬运时长）；同号开班重放返回原结果、同号改内容拒绝；
+2. 同一副 `F1` 的两节课分别指定甲机 `DEV-A` 与乙机 `DEV-B`：系统发布完整安排，含 `A→B` 搬运 `[10,20)` 与乙机课 `[20,35)`；
+3. 开始必须在所排分钟办理（错分钟 `START_MINUTE_MISMATCH`），开始/完工报告号同号重放返回原结果、同号改内容 `409 REQUEST_CONFLICT`；
+4. **搬运晚到主叙事**：搬运准时开始后，短时完工被 `MOVE_DURATION_TOO_SHORT` 拒绝且框不换位；业务分钟推进到预计结束之后仍未完工时，重排把该框视为占用至班末，后续预约转待重排；第 26 分钟如实登记迟到完工（实际 16 ≥ 登记 10），框此刻才落到目的工位，后续课从当前分钟改排 `[26,41)` 并顺利办完；
+5. 工位停用时段只挡上课、不挡搬运；变更停用撤下未开始指令并重排（课从 `[70,90)` 改到 `[80,100)`，搬运在停用区间内 `[68,80)` 取送框）；
+6. 排不齐的新预约 `409 BOOKING_NOT_FULFILLABLE` 且不留账；取消未开工预约撤指令；两个并发预约争用同一「乙机+F2」恰好一方接受；两条并发开始报告同一指令恰好一方成功；
+7. 重启工单台进程后业务分钟、全部账与幂等记录保留，原完工编号重送返回原结果；
+8. 办完剩余指令后终态正确：4 项预约完工、1 项取消、无待重排、无可执行指令、框位置正确、所有完工搬运实际时长 ≥ 登记时长；共 71 项断言。
+
 最近一次验证结果：
 
 ```text
 python3 -m unittest discover -s tests
-Ran 23 tests ... OK
+Ran 30 tests ... OK
 
 python3 run_example.py
 Ran 5 tests ... OK
@@ -55,6 +68,10 @@ Report: /workspace/runtime/powder-demo/powder-demo-report.txt
 python3 run_cutting_example.py
 ALL CUTTING CHECKS PASSED: 61 assertions
 Report: /workspace/runtime/cutting-demo/cutting-demo-report.txt
+
+python3 run_frame_example.py
+ALL FRAME CHECKS PASSED: 71 assertions
+Report: /workspace/runtime/frame-demo/frame-demo-report.txt
 ```
 
 单元测试也可单独运行：
@@ -554,7 +571,170 @@ curl -s localhost:18080/api/cut/boards/B-ROT | python3 -c \
 - 已交付旧样布不能登记；已发运裁拼展板不能再作为原料；发运冻结厚度/偏差，迟到复测只更新 `latest_deviation`。
 - 裁拼表与既有表一样由 SQLite 持久化，工单台重启后方案、确认日志、缺口、出处链、发运快照全部保留。
 
-## 9. HTTP API 摘要
+## 9. 压框预约与搬框排程（手作教室班次，工单台）
+
+手作教室的两台植绒机（用既有设备编号 `DEV-A`、`DEV-B` 标识工位）共用几副可搬动压框。老师要在答应一节课前确认：**新预约与所有已接受预约能在同一个最长 120 分钟的班次里一起兑现**；到现场后按工单台发布的排程领框、搬运、开工。搬框与用机在本服务里只模拟现场登记（开始/完工分钟、实际时长、幂等报告），设备端实压仍走第 2～7 节的既有流程，两套账互不干扰。
+
+压框服务是工单台内的一套独立账与 HTTP API（`flocklab/framebooking.py` 纯领域校验/精确回溯求解 + `flocklab/routes_frame.py` 路由与 `fb_*` 事务表），**不依赖设备进程**；在工单台库新增 `fb_*` 表（启动时 `CREATE TABLE IF NOT EXISTS` 自动建表）。规模上限固定为：一个班次 `shift_end ≤ 120`、恰好 2 个工位、1～3 副压框、非取消预约最多 6 项。
+
+### 9.1 开班资料：初始工位 + 双向搬运时长
+
+```http
+POST /api/frame/shift/open
+{
+  "shift_id": "SHIFT-CLASS-20261208",
+  "shift_end": 120,
+  "stations": [{"station_id": "DEV-A", "name": "植绒机甲"},
+               {"station_id": "DEV-B", "name": "植绒机乙"}],
+  "frames": [
+    {"frame_id": "F1", "initial_station": "DEV-A",
+     "move_minutes": {"DEV-A->DEV-B": 10, "DEV-B->DEV-A": 12}},
+    {"frame_id": "F2", "initial_station": "DEV-B",
+     "move_minutes": {"DEV-A->DEV-B": 8,  "DEV-B->DEV-A": 8}}
+  ]
+}
+```
+
+- 时间都是从 0 起算的整数分钟，区间一律**左闭右开** `[start,end)`。
+- 每副框必须给出两个方向各自的正整数搬运时长；键形如 `"DEV-A->DEV-B"`（也接受 `{"DEV-A": {"DEV-B": 10}}` 嵌套写法）。
+- 若工单台 `devices` 表已有注册设备（例子先调既有 `POST /api/devices/register` 登记 `DEV-A/DEV-B`），工位编号必须是已注册设备编号，否则 `400 UNREGISTERED_STATION_DEVICE`；库中无设备时也允许独立演示。
+- `shift_id` 是开班业务编号：同号同内容重放返回原响应（`idempotent:true`），同号改内容 `409 REQUEST_CONFLICT`；班次资料不可覆盖。
+- 开班时业务分钟 `clock=0`，每副框的实际位置初始化为 `initial_station`。
+
+### 9.2 老师预约：可用组合 + 时间窗口 + 连续分钟
+
+```http
+POST /api/frame/bookings
+{
+  "booking_id": "BK-F1-B",
+  "window_start": 0, "window_end": 90, "minutes": 15,
+  "options": [{"station_id": "DEV-B", "frame_id": "F1"}]
+}
+```
+
+- `options` 是老师给出的可用「工位、压框」组合白名单（可多个）；一节课必须选中其中一个组合，在同一工位用同一副框，`[start, start+minutes)` 完整落在 `[window_start, window_end)` 内。
+- 窗口容不下连续时长 → `400 WINDOW_TOO_SHORT`；组合引用未开班工位/压框 → `400 OPTION_STATION_UNKNOWN / OPTION_FRAME_UNKNOWN`。
+- **接受规则（原子）**：事务内把新预约与所有已接受且尚未上课的预约一起交给求解器；只有存在一套完整可行方案时才接受新预约，并发布覆盖全部安排的新版本（`fb_plans` 一行 + `fb_ops` 指令集）。排不齐返回 `409 BOOKING_NOT_FULFILLABLE` 与逐预约诊断，新预约回滚不留账、旧安排不变。
+- `booking_id` 即预约业务编号：同号同内容重放首次接受响应，同号改内容 `409 REQUEST_CONFLICT`；非取消预约达 6 项时 `409 BOOKING_LIMIT_REACHED`。
+
+### 9.3 求解与发布：换工位搬运自动入链
+
+求解器（MRV 回溯 CSP，节点上限 200 万）为每个预约选择组合与上课起点，并按每副框上的上课时间链自动插入搬运：
+
+- 同一工位的两节课区间不得重叠（工位资源只被上课独占）；同一副框的上课与搬运区间两两不得重叠（框资源被上课+搬运独占）；
+- 相邻两节同框课若工位不同，就在前一节结束后、后一节开始前插入该方向登记时长的搬运（紧贴后一节课开始摆放），间隙不够则该起点不可行；
+- 框不在第一课工位时，从框的当前实际工位（或进行中搬运的目的工位/有效占用终点）补一条前缀搬运；
+- 工位停用区间只过滤**上课**；搬运不占用工位、不受停用阻挡，同一工位可存放多副框。
+
+例如 `F1` 初始在 `DEV-A`：`BK-F1-A` 甲机课 `[0,10)` 后，`BK-F1-B` 乙机课（15 分钟）得到 `F1: DEV-A->DEV-B [10,20)` 与乙机课 `[20,35)`。查询/响应里的 `plan.arrangement.moves/classes` 与 `plan.ops` 给出完整安排；每条指令有稳定业务编号 `OP-{版本序号}-{序号}` 与 `kind=move|class`。
+
+每次发布：旧版本中所有 `scheduled`（尚未开始）指令置 `withdrawn`（可挪动）；`started/completed` 指令**保留原编号**并带入新版本（已经开始的操作不动）；新求解出的指令以新编号落账。
+
+### 9.4 停用时段、取消与待重排
+
+```http
+POST /api/frame/downtime                          # {"downtime_id":"DT-A-1","station_id":"DEV-A","start":50,"end":70,"note":"保养"}
+POST /api/frame/downtime/DT-A-1/change            # {"change_id":"CHG-DT-1","start":60,"end":80}
+POST /api/frame/downtime/DT-A-1/revoke            # {"revoke_id":"REVOKE-DT-A-1"}
+POST /api/frame/bookings/BK-X/cancel              # {"cancel_id":"CANCEL-BK-X","reason":"..."}
+POST /api/frame/replan                            # {"request_id":"RP-1"}  老师按原窗口重排
+```
+
+- 停用登记/变更/撤销、取消预约、时钟推进、进度完工都会在同一 `BEGIN IMMEDIATE` 事务内执行**对账-求解-发布**：先把 `start_min < clock` 的未开始指令置 `invalid(MISSED_SCHEDULED_START)`（恰好在所排分钟仍可开始），再以当前框位置、活跃停用、进行中锚点重排全部未终态预约（含 `pending`）。
+- 取消只允许针对上课尚未开始的预约；已开始上课 `409 BOOKING_CLASS_STARTED`、已完工 `409 BOOKING_FINISHED`。取消会撤下该预约全部未开始指令；其已开始的搬运保留并继续。
+- 变更停用（`change_id` 幂等，历史入 `fb_downtime_changes`）或取消后若整组排不齐：**所有尚未开始的预约置 `pending`（待重排）**并附诊断，未开始指令全部撤下；此后只有 `POST /api/frame/replan`（或下一次能恢复完整方案的变更/完工事件）成功发布新版本，预约才回到 `accepted` 并重新获得可领取指令。待重排预约保留原始窗口与可选组合，重排不改变老师的预约条件，任意完整可行方案均可。
+
+### 9.5 现场进度：业务分钟、开始/完工报告与迟到规则
+
+```http
+POST /api/frame/clock/advance          # {"to":22}  推进服务端保存的业务分钟（不得倒退）
+POST /api/frame/ops/OP-0003-01/start   # {"report_id":"R-MV-S","actual_start":10}
+POST /api/frame/ops/OP-0003-01/complete# {"report_id":"R-MV-LATE-END","actual_end":26}
+GET  /api/frame/ops/OP-0003-01
+```
+
+- 时钟只增不减：`to < clock` → `409 CLOCK_BACKWARDS`；开始/完工报告的实际分钟也不得早于已保存时钟。
+- **开始**必须引用当前有效安排（指令 `plan_id` 等于当前版本且状态 `scheduled`），并**在所排开始分钟**办理（`actual_start == start_min`，否则 `409 START_MINUTE_MISMATCH`）；当时：
+  - 搬运：框的实际位置必须等于指令 `from_station`，且该框没有其他进行中操作；
+  - 上课：框必须在指令 `station_id`、工位与框都空闲（无进行中上课/搬运），且该分钟工位不在活跃停用区间内（`409 START_FRAME_NOT_AT_STATION / START_RESOURCE_BUSY / START_STATION_DOWN`）。
+- **完工**：只有 `started` 指令可凭原编号完工；搬运要求 `actual_end - actual_start ≥ duration`，否则 `409 MOVE_DURATION_TOO_SHORT` 且**不改变框位置**；搬运完工事务内才把 `fb_frames.current_station` 改为目的工位（`frame_position` 响应给出换位分钟与实际/登记时长）；上课完工把预约置 `finished`。
+- 占用持续到实际完工。重排时进行中操作作为固定锚点：当前分钟早于原预计结束时，后续按原预计结束时刻衔接；**到预计结束仍未完工，则该资源视为占用至班末 120**（求解器锚点 `busy_until=shift_end`，该框后续在本班无法再排，对应预约转待重排）。
+- 实际结束偏离预计或错过指令开始分钟后，未开始指令失效；迟到完工照实登记（响应 `late/deviation_minutes`），完工事务以当前分钟为起点重排后续。
+- 开始/完工以 `report_id`（不传则用 `{op_id}:start|complete` 缺省业务号）记入 `fb_request_log`：同号同内容重送返回首次响应（`idempotent:true`，不重复换位/记账），同号改内容 `409 REQUEST_CONFLICT`。
+
+### 9.6 查询：可执行安排、待重排、框位置/在途
+
+```http
+GET /api/frame/overview   # 主查询：班次/时钟/工位+停用、框位置或在途、预约与当前指令、executable、pending_reschedule、计数与规则
+GET /api/frame/plan        # 当前发布版本（arrangement 快照 + 全部 ops 实时状态）
+GET /api/frame/plans      # 全部安排版本历史；GET /api/frame/plans/{plan_id}
+GET /api/frame/bookings   # 预约列表（含原始请求、诊断、当前版本指令）；GET /api/frame/bookings/{id}
+GET /api/frame/ops/{op_id}
+GET /api/frame/state      # fb_* 各表计数与时钟
+```
+
+框状态两种形态：
+
+```json
+{"state": "at_station", "station": "DEV-B"}
+{"state": "in_transit", "op_id": "OP-0003-01", "from_station": "DEV-A",
+ "to_station": "DEV-B", "scheduled_start": 10, "scheduled_end": 20,
+ "actual_start": 10, "clock": 22, "estimated_end_passed": true,
+ "effective_busy_until": 120}
+```
+
+### 9.7 并发、重启与不变量
+
+- 预约提交、停用变更、重排发布、进度报告全部经 `BEGIN IMMEDIATE` 串行化；并发争用同一资源时 SQLite 写锁把事务排成确定先后，后提交者在同一套当前状态上重算，败方收到明确 409 且零落实。示例第 6/8 步用线程屏障验证：两个并发预约争同一组合恰一方接受；两条并发开始报告同一指令恰一方成功（另一方 `OP_ALREADY_STARTED`）。
+- 所有状态在工单台 SQLite（`fb_*` 表 + `fb_request_log` + `fb_events` 业务事件）；重启进程后班次、时钟、预约、安排版本、指令实际起止、幂等日志全部保留，用原业务编号重送开始/完工返回原结果。
+- 关键不变量：任一已发布安排中同工位上课不重叠、同框所有操作不重叠、上课区间在窗口内且避开停用、搬运时长与方向登记一致且搬运落在前后课间隙；框位置只由已完工搬运改变；被拒/败方事务不留任何预约或指令；取消与停用变更后不存在指向已撤指令的可执行开始。
+
+### 9.8 本地 HTTP 手工用法
+
+只启动工单台即可体验：
+
+```bash
+cd /workspace
+python3 -m flocklab.server --role workorder \
+  --db runtime/manual/frame-workorder.db --host 127.0.0.1 --port 18080
+
+# 登记现有设备编号（软关联：不登记设备也可直接开班）
+curl -s localhost:18080/api/devices/register -H 'Content-Type: application/json' -d '{
+  "device_id":"DEV-A","name":"甲","base_url":"http://127.0.0.1:18081",
+  "template":{"template_id":"T-H2","width":2,"height":1,"cells":[[0,0],[1,0]]},
+  "layer_thickness":1,"orientations":[0]}'
+curl -s localhost:18080/api/devices/register -H 'Content-Type: application/json' -d '{
+  "device_id":"DEV-B","name":"乙","base_url":"http://127.0.0.1:18082",
+  "template":{"template_id":"T-H3","width":3,"height":1,"cells":[[0,0],[1,0],[2,0]]},
+  "layer_thickness":1,"orientations":[90]}'
+
+# 开班 -> 两节课共用 F1（第二节必须从 DEV-A 搬到 DEV-B）
+curl -s localhost:18080/api/frame/shift/open -H 'Content-Type: application/json' -d @- <<'JSON'
+{"shift_id":"SHIFT-MANUAL","shift_end":120,
+ "stations":[{"station_id":"DEV-A"},{"station_id":"DEV-B"}],
+ "frames":[{"frame_id":"F1","initial_station":"DEV-A",
+            "move_minutes":{"DEV-A->DEV-B":10,"DEV-B->DEV-A":12}}]}
+JSON
+curl -s localhost:18080/api/frame/bookings -H 'Content-Type: application/json' -d '{
+  "booking_id":"BK-1","window_start":0,"window_end":60,"minutes":10,
+  "options":[{"station_id":"DEV-A","frame_id":"F1"}]}'
+curl -s localhost:18080/api/frame/bookings -H 'Content-Type: application/json' -d '{
+  "booking_id":"BK-2","window_start":0,"window_end":90,"minutes":15,
+  "options":[{"station_id":"DEV-B","frame_id":"F1"}]}' | python3 -m json.tool
+curl -s localhost:18080/api/frame/overview | python3 -m json.tool
+
+# 按 overview.executable 里的 op_id 报开始/完工（分钟须与 start_min 一致）
+curl -s -X POST localhost:18080/api/frame/ops/OP-0002-01/start \
+  -H 'Content-Type: application/json' -d '{"report_id":"R1-S","actual_start":0}'
+curl -s -X POST localhost:18080/api/frame/ops/OP-0002-01/complete \
+  -H 'Content-Type: application/json' -d '{"report_id":"R1-E","actual_end":10}'
+
+# 可重复运行的完整叙事（换工位 + 搬运晚到续排 + 并发 + 重启，71 项断言）：
+python3 run_frame_example.py
+# 或 ./scripts/run_frame_demo.sh；报告在 runtime/frame-demo/frame-demo-report.txt
+```
+
+## 10. HTTP API 摘要
 
 ### 工单台
 
@@ -587,6 +767,15 @@ curl -s localhost:18080/api/cut/boards/B-ROT | python3 -c \
 - `GET /api/cut/leftovers`
 - `POST/GET /api/cut/plans`，`GET /api/cut/plans/{id}`，`POST /api/cut/plans/{id}/confirm`
 - `GET /api/cut/boards`，`GET /api/cut/boards/{id}`，`POST /api/cut/boards/{id}/ship`
+- `POST /api/frame/shift/open`，`GET /api/frame/state`，`GET /api/frame/overview`
+- `GET /api/frame/plan`，`GET /api/frame/plans`，`GET /api/frame/plans/{id}`
+- `POST/GET /api/frame/bookings`，`GET /api/frame/bookings/{id}`，
+  `POST /api/frame/bookings/{id}/cancel`
+- `POST /api/frame/downtime`，`POST /api/frame/downtime/{id}/change`，
+  `POST /api/frame/downtime/{id}/revoke`
+- `POST /api/frame/clock/advance`，`POST /api/frame/replan`
+- `GET /api/frame/ops/{id}`，`POST /api/frame/ops/{id}/start`，
+  `POST /api/frame/ops/{id}/complete`
 - `GET /api/state`
 
 ### 设备
@@ -615,34 +804,39 @@ curl -s localhost:18080/api/cut/boards/B-ROT | python3 -c \
 - `GET /api/powder/trace?batch_id=...`
 - `GET /api/records`
 
-## 10. 目录
+## 11. 目录
 
 ```text
 flocklab/
   coords.py                      # 网格变换、目标上下界、可达性/有界规划
-  db.py                          # 三套 SQLite schema 与连接（含粉账表、裁拼 cut_* 表、轻量迁移）
+  db.py                          # 三套 SQLite schema 与连接（含粉账表、裁拼 cut_* 表、压框 fb_* 表、轻量迁移）
   powder.py                      # 成分按比例分割/合并、正整数校验、请求号幂等
   cutting.py                     # 裁拼领域：槽位铺满校验、直角旋转映射、矩形候选枚举、精确整批求解与诊断
+  framebooking.py                # 压框预约领域：开班/预约/停用校验、工位-压框-搬运联合 CSP、迟到锚点与方案校验
   quality.py                     # 偏差计算
   httpclient.py                  # 服务间 JSON HTTP 客户端
   web.py                         # HTTP 错误/JSON 基础
-  routes_workorder.py            # 工单台路由（生产业务，链式挂载粉账与裁拼路由）
+  routes_workorder.py            # 工单台路由（生产业务，链式挂载粉账、裁拼与压框路由）
   routes_powder_workorder.py     # 工单台粉账：拨料/退料/停用/追批
   routes_cutting.py               # 工单台裁拼：登记/复测/方案/确认事务/展板查询/发运
+  routes_frame.py                # 工单台压框预约：开班/预约/取消/停用/时钟/重排/开始完工事务与查询
   routes_device.py               # 设备路由（含实压扣粉、封样附带用粉清单）
   routes_powder_device.py        # 设备粉账：库存/混料槽/退料/通知/补报
   server.py                      # 独立进程入口
 run_example.py                   # 色阶/跨机端到端例子（62 项断言）
 run_powder_example.py            # 领退料/追批端到端例子（81 项断言）
 run_cutting_example.py           # 报废样布裁拼展板端到端例子（61 项断言）
+run_frame_example.py             # 压框换工位/搬运晚到续排/并发幂等重启端到端例子（71 项断言）
 tests/test_domain.py             # 坐标与可行性单元测试
 tests/test_powder.py             # 粉成分数学与幂等哈希单元测试
 tests/test_cutting.py            # 裁拼几何/求解/诊断 + 进程内 HTTP 全链路测试（9 项）
+tests/test_frame.py              # 压框求解/校验 + 进程内 HTTP 全链路/并发/重启测试（7 项）
 configs/                         # 甲/乙设备模板、整数厚度、朝向配置
-scripts/                         # 启动、停止、运行演示脚本（含 run_cutting_demo.sh）
+scripts/                         # 启动、停止、运行演示脚本（含 run_cutting_demo.sh、run_frame_demo.sh）
 runtime/demo/                    # 色阶演示的数据库、日志、报告和结果 JSON
 runtime/powder-demo/             # 粉账演示的数据库、日志、报告和结果 JSON
 runtime/cutting-demo/            # 裁拼演示的数据库、日志、报告和结果 JSON
+runtime/frame-demo/              # 压框预约演示的数据库、日志、报告和结果 JSON
 ```
 
 系统不依赖第三方包，也不访问网络或实体设备；所有跨机行为都通过本机 HTTP 和各自 SQLite 数据库完成。
